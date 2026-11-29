@@ -1,0 +1,4 @@
+{ "termo": "jazz", "videos": [
+ { "link": "https://www.youtube.com/watch?v=HBwEiL21fGM", "porque": "História de ascensão e queda de um músico de jazz, formato de documentário curto; palpite: canal de nome genérico, parece dark." },
+ { "link": "https://www.youtube.com/watch?v=WJ6FqAgTIkU", "porque": "Documentário longo sobre um movimento musical; palpite: pode ser dark, mas o nome do canal é de pessoa, então talvez não seja." }
+], "canais": [], "cacada": { "nicho": "jazz", "excluir": ["mix","playlist","lofi","relax","study","radio","live","vinyl","cafe","ambience","sleep"], "maxInscritos": 2000, "minViews": 3000, "dias": 7, "juntar": true } }
