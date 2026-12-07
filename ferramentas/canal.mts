@@ -9,11 +9,19 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync,
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { exigirChave, ferramenta } from "./postai.ts";
+import { lerVozesDoCanal, nomeDoMotor } from "./voz/motor.ts";
+import { outroMotor } from "../src/componentes/personagens/vozesGoogle.ts";
 
 const pasta = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
-if (!pasta || !existsSync(pasta)) {
-  console.error("Uso: npm run canal -- canais/<canal>   (a pasta precisa existir)");
+if (!pasta) {
+  console.error("Uso: npm run canal -- canais/<canal>");
   process.exit(1);
+}
+// Pasta nova (canal que ainda não rodou nesta máquina): cria, em vez de parar
+// a equipe com "a pasta precisa existir" (Dr. Fagulha, 28/11/2026)
+if (!existsSync(pasta)) {
+  mkdirSync(pasta, { recursive: true });
+  console.log(`(Criei a pasta ${pasta}: o canal vem do Postaí agora.)`);
 }
 exigirChave();
 
@@ -71,7 +79,7 @@ try {
     // A vinheta do fim (o motion do app ou do site): o npm run renderizar cola
     // no fim de cada vídeo. Sem ela no Postaí (o dono apagou), sai daqui também.
     mkdirSync("public/marca", { recursive: true });
-    // Como o vídeo termina (chamada, vinheta ou ambos): o renderizar segue
+    // Como o vídeo termina (chamada, vinheta, ambos ou luz = só a frase na luz): o renderizar segue
     writeFileSync("public/marca/fim.json", `${JSON.stringify({ fim: fimDoVideo ?? "ambos" })}\n`);
     for (const antiga of readdirSync("public/marca").filter((nome) => nome.startsWith("vinheta."))) rmSync(join("public/marca", antiga));
     if (vinhetaUrl) {
@@ -93,6 +101,8 @@ try {
       cenarios?: unknown[];
       // Canal dark: o modelo visual, a cor, a letra e o que o dono pediu com as palavras dele
       estiloDoNarrado?: { modelo: string; cor?: string | null; letra?: string | null; pedido?: string };
+      // A voz do canal (27/11/2026): o motor, o que fazer sem cota e a voz do narrador
+      vozes?: { motor?: string; semCota?: string; narrador?: string };
     };
     if (dark) {
       const { pedido: _pedido, ...estilo } = elenco.estiloDoNarrado ?? { modelo: "classico" };
@@ -104,6 +114,17 @@ try {
     const idioma = ["pt", "en", "es"].includes(elenco.idioma ?? "") ? (elenco.idioma as string) : "pt";
     writeFileSync(".postai-idioma", `${idioma}\n`);
     console.log(`Idioma dos vídeos: ${{ pt: "português", en: "inglês", es: "espanhol" }[idioma]}.`);
+    // A voz do canal: o narrar.mts lê o vozes.json (Gemini ou Chirp 3 HD pelo Postaí, ou o
+    // Kokoro local). Sem "vozes" (Postaí antigo), apaga o de antes: o narrar segue com o Kokoro,
+    // nunca com a escolha de outra conta.
+    const arquivoDeVozes = join(pasta, "vozes.json");
+    const vozes = lerVozesDoCanal(elenco.vozes);
+    if (vozes) {
+      writeFileSync(arquivoDeVozes, `${JSON.stringify(vozes, null, 2)}\n`);
+      console.log(
+        `Voz do canal: ${vozes.motor === "kokoro" ? "a local (Kokoro)" : `${nomeDoMotor(vozes.motor)}${vozes.narrador ? `, narrador ${vozes.narrador}` : ""}; sem cota, ${vozes.semCota === "reserva" ? `a reserva (${nomeDoMotor(outroMotor(vozes.motor))}, a mesma voz)` : "o vídeo espera"}`}.`,
+      );
+    } else rmSync(arquivoDeVozes, { force: true });
     // Os cenários que a equipe já criou para o canal: o npm run cenarios põe no roteiro
     writeFileSync(join(pasta, "cenarios.json"), `${JSON.stringify(elenco.cenarios ?? [], null, 2)}\n`);
     if (elenco.cenarios?.length) console.log(`Cenários criados pela equipe: ${elenco.cenarios.length} em ${join(pasta, "cenarios.json")}.`);

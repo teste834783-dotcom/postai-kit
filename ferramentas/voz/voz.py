@@ -12,6 +12,10 @@
 #
 # Uso: python voz.py <pedido.json>
 #      python voz.py --testar     (fala uma frase curta e confere)
+#      python voz.py --escutar <pedido.json>
+#          a voz já veio pronta (do Google, pelo Postaí): {"idioma"?, "falas": [{"entrada", "saida"}]}.
+#          Só iguala o volume, grava em "saida" e o Whisper escuta (o Kokoro nem carrega).
+#          Saída igual à de cima.
 import json
 import os
 import sys
@@ -27,10 +31,13 @@ from kokoro_onnx import Kokoro
 PASTA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".voz", "modelos")
 
 
+def carregar_whisper():
+    return WhisperModel("small", device="cpu", compute_type="int8", download_root=os.path.join(PASTA, "whisper"))
+
+
 def carregar():
     kokoro = Kokoro(os.path.join(PASTA, "kokoro.onnx"), os.path.join(PASTA, "vozes.bin"))
-    whisper = WhisperModel("small", device="cpu", compute_type="int8", download_root=os.path.join(PASTA, "whisper"))
-    return kokoro, whisper
+    return kokoro, carregar_whisper()
 
 
 def voz_de(kokoro, nome):
@@ -60,7 +67,60 @@ def escutar(whisper, amostras, taxa, idioma="pt"):
     ]
 
 
+# Nível da narração (25/11/2026): o Kokoro sai baixo e variando de voz para voz
+# (a crítica mediu -21,6 dB no vídeo de Salomão). Igualamos cada fala: os
+# trechos com voz ficam perto de -16 dB e o pico nunca passa de -1 dB (não estoura).
+ALVO_DB = -16.0
+PICO_MAX = 10 ** (-1.0 / 20)
+
+
+def igualar_volume(amostras, taxa):
+    a = np.asarray(amostras, dtype=np.float32)
+    if a.size == 0:
+        return a
+    janela = max(1, int(taxa * 0.05))
+    n = a.size // janela
+    if n == 0:
+        return a
+    rms = np.sqrt(np.mean(a[: n * janela].reshape(n, janela) ** 2, axis=1))
+    com_voz = rms[rms > max(rms.max() * 0.1, 1e-4)]
+    if com_voz.size == 0:
+        return a
+    atual = float(np.sqrt(np.mean(com_voz ** 2)))
+    ganho = (10 ** (ALVO_DB / 20)) / atual
+    # As pontas mais altas da fala passam do limite: arredonda só elas (limitador
+    # suave), sem baixar a fala toda. No máximo 6 dB de ponta arredondada.
+    pico = float(np.abs(a).max())
+    if pico * ganho > PICO_MAX * 2:
+        ganho = PICO_MAX * 2 / pico
+    a = a * ganho
+    joelho = 0.7
+    folga = PICO_MAX - joelho
+    alto = np.abs(a) > joelho
+    a[alto] = np.sign(a[alto]) * (joelho + folga * np.tanh((np.abs(a[alto]) - joelho) / folga))
+    return a
+
+
+def escutar_prontas(caminho):
+    # A voz do Google: o áudio já existe; aqui ele só fica no nível da narração e é conferido
+    with open(caminho, encoding="utf-8") as arquivo:
+        pedido = json.load(arquivo)
+    whisper = carregar_whisper()
+    idioma = pedido.get("idioma") or "pt"
+    resultado = []
+    for fala in pedido["falas"]:
+        amostras, taxa = sf.read(fala["entrada"], dtype="float32", always_2d=True)
+        amostras = igualar_volume(amostras.mean(axis=1), taxa)
+        os.makedirs(os.path.dirname(fala["saida"]), exist_ok=True)
+        sf.write(fala["saida"], amostras, taxa, subtype="PCM_16")
+        resultado.append({"duracao": round(len(amostras) / taxa, 3), "palavras": escutar(whisper, amostras, taxa, idioma)})
+    sys.stdout.write(json.dumps(resultado, ensure_ascii=False))
+
+
 def main():
+    if sys.argv[1:2] == ["--escutar"]:
+        escutar_prontas(sys.argv[2])
+        return
     if sys.argv[1:] == ["--testar"]:
         kokoro, whisper = carregar()
         amostras, taxa = kokoro.create("Tudo pronto para narrar.", voice="pf_dora", speed=1.0, lang="pt-br")
@@ -78,6 +138,7 @@ def main():
             speed=fala.get("velocidade") or pedido.get("velocidade", 1.0),
             lang=LINGUA_DO_KOKORO.get(idioma, "pt-br"),
         )
+        amostras = igualar_volume(amostras, taxa)
         os.makedirs(os.path.dirname(fala["saida"]), exist_ok=True)
         sf.write(fala["saida"], amostras, taxa, subtype="PCM_16")
         resultado.append({"duracao": round(len(amostras) / taxa, 3), "palavras": escutar(whisper, amostras, taxa, idioma)})

@@ -6,6 +6,7 @@ import { Capa, capaExemplo, capaSchema } from "./moldes/Capa";
 import { Carrossel, carrosselExemplo, carrosselSchema } from "./moldes/Carrossel";
 import { CapaConversa, Conversa, conversaExemplo, conversaSchema, FichaDoPersonagem } from "./moldes/Conversa";
 import { CapaDoDocumentario, capaDocumentarioExemplo, capaDocumentarioSchema, Documentario, documentarioExemplo, documentarioSchema } from "./moldes/Documentario";
+import { CorteVertical, corteVerticalExemplo, corteVerticalSchema } from "./moldes/CorteVertical";
 import { Depoimento, depoimentoExemplo, depoimentoSchema } from "./moldes/Depoimento";
 import { Lista, listaExemplo, listaSchema } from "./moldes/Lista";
 import { MeusMoldes } from "./moldes/meus";
@@ -18,7 +19,9 @@ import { Teste3D } from "./componentes/3d/Teste3D";
 import { PreviaDoEstilo } from "./estilos/Previa";
 import { Vitrine3D, vitrine3dExemplo, vitrine3dSchema } from "./moldes/Vitrine3D";
 import { Mundo3D, mundo3dExemplo, mundo3dSchema } from "./moldes/Mundo3D";
+import { CapaSilhueta, Silhueta, silhuetaExemplo, silhuetaSchema } from "./moldes/Silhueta";
 import { Vinheta, vinhetaExemplo, type PropsDaVinheta } from "./moldes/Vinheta";
+import { duracaoDaDemo, IlustracaoDemo, ilustracaoDemoSchema, type PropsDaDemo } from "./componentes/ilustracao/Demo";
 
 // Moldes do Kit Estúdio. O conteúdo de cada peça vem de conteudo/<peca>.json
 // (ver CLAUDE.md); aqui ficam só os exemplos para abrir no Studio. Os moldes
@@ -29,9 +32,22 @@ const video = { width: 1080, height: 1920, fps: FPS } as const;
 
 // O conteúdo do JSON passa pelo schema: completa os valores padrão (efeitos,
 // fundo, bpm...) e calcula a duração com o conteúdo de verdade.
-const duracao = <T extends Record<string, unknown>>(id: string, schema: { parse: (dados: unknown) => T }) => ({
+// O Remotion mostra só "ZodError" sem dizer o campo (26/11/2026: a prévia do
+// Documentário quebrou e ninguém soube por quê). Aqui o erro diz qual campo do
+// JSON está errado e o que era esperado, numa linha que chega à Saúde do kit.
+type Problema = { path: PropertyKey[]; message: string };
+type Resultado<T> = { success: true; data: T } | { success: false; error: { issues: Problema[] } };
+const duracao = <T extends Record<string, unknown>>(id: string, schema: { safeParse: (dados: unknown) => Resultado<T> }) => ({
   calculateMetadata: ({ props }: { props: T }) => {
-    const completo = schema.parse(props);
+    const resultado = schema.safeParse(props);
+    if (!resultado.success) {
+      const campos = resultado.error.issues
+        .slice(0, 6)
+        .map((p) => `${p.path.map(String).join(".") || "(raiz)"}: ${p.message}`)
+        .join("; ");
+      throw new Error(`Conteúdo inválido no molde ${id}: ${campos}`);
+    }
+    const completo = resultado.data;
     return { durationInFrames: duracaoDoMolde(id, completo), props: completo };
   },
 });
@@ -91,6 +107,16 @@ export const RemotionRoot: React.FC = () => (
         durationInFrames={duracaoDoMolde("Vitrine3D", vitrine3dExemplo)}
         {...duracao("Vitrine3D", vitrine3dSchema)}
       />
+      {/* Paisagens em silhueta com narrador, título serifado e diagramas (o loop da pergunta) */}
+      <Composition
+        id="Silhueta"
+        component={Silhueta}
+        schema={silhuetaSchema}
+        defaultProps={silhuetaExemplo}
+        {...video}
+        durationInFrames={duracaoDoMolde("Silhueta", silhuetaExemplo)}
+        {...duracao("Silhueta", silhuetaSchema)}
+      />
       <Composition
         id="Conversa"
         component={Conversa}
@@ -112,6 +138,16 @@ export const RemotionRoot: React.FC = () => (
         fps={FPS}
         durationInFrames={duracaoDoMolde("Documentario", documentarioExemplo)}
         {...duracao("Documentario", documentarioSchema)}
+      />
+      {/* O short do vídeo longo do Canal dark: um trecho em pé, com o gancho no alto */}
+      <Composition
+        id="CorteVertical"
+        component={CorteVertical}
+        schema={corteVerticalSchema}
+        defaultProps={corteVerticalExemplo}
+        {...video}
+        durationInFrames={duracaoDoMolde("CorteVertical", corteVerticalExemplo)}
+        {...duracao("CorteVertical", corteVerticalSchema)}
       />
       <Composition
         id="CapaDoDocumentario"
@@ -142,8 +178,29 @@ export const RemotionRoot: React.FC = () => (
       />
       <Composition id="PreviaDoEstilo" component={PreviaDoEstilo} width={1080} height={1920} fps={FPS} durationInFrames={150} defaultProps={{ modelo: "chapado" as const, fundo: "claro" as const, cena: "dupla" as const }} />
     </Folder>
+    {/* Testes de componentes (não são moldes): a ilustração da fala com todos os tipos */}
+    <Folder name="Testes">
+      <Composition
+        id="IlustracaoDemo"
+        component={IlustracaoDemo}
+        schema={ilustracaoDemoSchema}
+        defaultProps={{ modelo: "chapado" as const, fundo: "claro" as const, parte: "tipos" as const }}
+        {...video}
+        durationInFrames={duracaoDaDemo({})}
+        calculateMetadata={({ props }: { props: Partial<PropsDaDemo> }) => ({ durationInFrames: duracaoDaDemo(props) })}
+      />
+    </Folder>
     <Folder name="Imagens">
       <Composition id="Capa" component={Capa} schema={capaSchema} defaultProps={capaExemplo} {...video} durationInFrames={QUADROS_DA_IMAGEM} />
+      <Composition
+        id="CapaSilhueta"
+        component={CapaSilhueta}
+        schema={silhuetaSchema}
+        defaultProps={silhuetaExemplo}
+        {...video}
+        durationInFrames={QUADROS_DA_IMAGEM}
+        calculateMetadata={({ props }) => ({ durationInFrames: QUADROS_DA_IMAGEM, props: silhuetaSchema.parse(props) })}
+      />
       <Composition id="CapaConversa" component={CapaConversa} defaultProps={conversaExemplo} {...video} durationInFrames={QUADROS_DA_IMAGEM} />
       <Composition
         id="Carrossel"

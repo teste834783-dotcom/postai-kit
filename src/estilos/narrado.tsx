@@ -3,12 +3,14 @@ import { loadFont as caveat } from "@remotion/google-fonts/Caveat";
 import { loadFont as cinzel } from "@remotion/google-fonts/Cinzel";
 import { loadFont as cormorant } from "@remotion/google-fonts/CormorantGaramond";
 import { loadFont as garamond } from "@remotion/google-fonts/EBGaramond";
+import { loadFont as inter } from "@remotion/google-fonts/Inter";
 import { loadFont as lora } from "@remotion/google-fonts/Lora";
 import { loadFont as specialElite } from "@remotion/google-fonts/SpecialElite";
 import React from "react";
 import { AbsoluteFill, Img, random, staticFile, useCurrentFrame } from "remotion";
 import { z } from "zod";
 import { cores, fontes } from "../nucleo/marca";
+import { FundoDeJornal } from "../moldes/documentario/apresentacoes";
 
 // Os modelos do Canal dark (molde Documentario): cada um muda o tratamento da
 // imagem (filtro e texturas por cima), as letras, as cores e o ritmo. O dono
@@ -17,10 +19,13 @@ import { cores, fontes } from "../nucleo/marca";
 // podem mudar à parte. O que o dono pedir e o kit não fizer, a equipe anota com
 // npm run limite (o kit aprende depois). Espelha functions/src/animacaoCore.ts.
 
-export const MODELOS_DO_NARRADO = ["classico", "pergaminho", "misterio", "pb", "dormir", "colagem", "lousa"] as const;
+export const MODELOS_DO_NARRADO = ["classico", "pergaminho", "misterio", "pb", "dormir", "colagem", "lousa", "evidencias", "infografico"] as const;
 export type ModeloDoNarrado = (typeof MODELOS_DO_NARRADO)[number];
 
 const latino = { subsets: ["latin" as const] };
+// A letra do Infográfico (algarismos de mesma largura): só ele carrega
+let interCarregada: string | null = null;
+const interDoInfografico = () => (interCarregada ??= inter("normal", { ...latino, weights: ["400", "500", "600", "700", "800"] }).fontFamily);
 // As letras que o dono pode escolher (sem escolha: a do modelo)
 const LETRAS = {
   marca: null,
@@ -44,12 +49,18 @@ export const estiloDoNarradoSchema = z
       .optional()
       .describe("Cor de destaque (#RRGGBB): a linha do capítulo, a palavra falada, o destaque da capa"),
     letra: z.enum(LETRAS_DO_NARRADO as [LetraDoNarrado, ...LetraDoNarrado[]]).optional(),
+    fundo: z
+      .enum(["escuro", "claro"])
+      .optional()
+      .describe("Só no Infográfico animado: fundo escuro (azul-petróleo, o padrão) ou claro (creme)"),
   })
   .optional()
   .describe("O modelo visual do Canal dark (o npm run renderizar põe o do canal)");
 export type EstiloDoNarrado = z.infer<typeof estiloDoNarradoSchema>;
 
 const fontesCarregadas = new Map<LetraDoNarrado, string>();
+/** A família de uma letra do kit (carrega na primeira vez); null na "marca" */
+export const fonteDoKit = (letra: LetraDoNarrado) => fonteDa(letra);
 function fonteDa(letra: LetraDoNarrado): string | null {
   const carregar = LETRAS[letra];
   if (!carregar) return null;
@@ -69,7 +80,13 @@ function fonteDa(letra: LetraDoNarrado): string | null {
  * filtro de ruído do navegador redesenhava tudo a cada quadro e o Pergaminho
  * renderizava 2,1x mais devagar que o Clássico (medido em 22/11/2026).
  */
-export const TexturaDoNarrado: React.FC<{ tipo: "papel" | "grao"; semente: number }> = ({ tipo, semente }) => (
+export const TexturaDoNarrado: React.FC<{ tipo: "papel" | "grao" | "jornal" | "cortica"; semente: number }> = ({ tipo, semente }) =>
+  // O jornal velho da mesa da Colagem (public/texturas/jornal.jpg)
+  tipo === "jornal" ? (
+    <FundoDeJornal />
+  ) : tipo === "cortica" ? (
+    <Cortica />
+  ) : (
   <svg width="100%" height="100%">
     {tipo === "papel" ? (
       <filter id="papel-velho">
@@ -83,6 +100,23 @@ export const TexturaDoNarrado: React.FC<{ tipo: "papel" | "grao"; semente: numbe
       </filter>
     )}
     <rect width="100%" height="100%" filter={`url(#${tipo === "papel" ? "papel-velho" : "grao"})`} />
+  </svg>
+  );
+
+/**
+ * A cortiça escura do Quadro de evidências (public/texturas/cortica.jpg, um
+ * ladrilho de 1024x1024 que emenda sem costura): grânulos de cortiça em cinza,
+ * sem cor (no quadro, só o vermelho tem cor).
+ */
+const Cortica: React.FC = () => (
+  <svg width="100%" height="100%">
+    <filter id="cortica-graos" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.008" numOctaves="3" seed="11" stitchTiles="stitch" result="manchas" />
+      <feTurbulence type="fractalNoise" baseFrequency="0.38" numOctaves="3" seed="4" stitchTiles="stitch" result="graos" />
+      <feComposite in="graos" in2="manchas" operator="arithmetic" k1="0" k2="0.7" k3="0.45" k4="-0.15" />
+      <feColorMatrix type="matrix" values="0.15 0 0 0 0.02  0.147 0 0 0 0.019  0.144 0 0 0 0.018  0 0 0 0 1" />
+    </filter>
+    <rect width="100%" height="100%" filter="url(#cortica-graos)" />
   </svg>
 );
 
@@ -174,8 +208,8 @@ export interface Aparencia {
   tremor: boolean;
   /** Legenda: tamanho e se a palavra falada ganha a etiqueta colorida */
   legenda: { tamanho: number; caixa: boolean; noite: boolean };
-  /** Como a imagem aparece: em tela cheia, recortada em papel sobre jornal (Colagem) ou desenhada a giz (Lousa) */
-  apresentacao: "tela" | "recorte" | "giz";
+  /** Como a imagem aparece: em tela cheia, recortada em papel sobre jornal (Colagem), desenhada a giz (Lousa), presa num quadro de evidências ou num infográfico (os gráficos da cena) */
+  apresentacao: "tela" | "recorte" | "giz" | "quadro" | "infografico";
 }
 
 const BASE = {
@@ -268,10 +302,11 @@ export function aparenciaDo(estilo?: EstiloDoNarrado): Aparencia {
           legenda: { tamanho: 36, caixa: false, noite: true },
         };
       case "colagem":
-        // Estilo reportagem de colagem: recortes de papel rasgado, fita e linha vermelha sobre jornal velho
+        // Colagem de explicação: recortes de papel rasgado colados um por cima do outro numa
+        // mesa de jornal, foto impressa (um pouco apagada, com retícula) e o vermelho só nos rabiscos
         return {
           ...BASE,
-          filtro: "contrast(1.08) saturate(0.85) sepia(0.15)",
+          filtro: "contrast(1.12) saturate(0.72) sepia(0.14) brightness(1.03)",
           Camadas: () => <Grao forca={0.1} />,
           fonteTitulo: fonteDa("moderna") ?? fontes.titulo,
           fonteTexto: fonteDa("maquina") ?? fontes.texto,
@@ -298,6 +333,46 @@ export function aparenciaDo(estilo?: EstiloDoNarrado): Aparencia {
           fundo: "#1f2b25",
           legenda: { tamanho: 52, caixa: false, noite: true },
           apresentacao: "giz",
+        };
+      case "evidencias":
+        // Quadro de evidências (série investigativa): um quadro de cortiça só, com fotos em preto
+        // e branco presas com alfinete; o vermelho só no que importa (barbante, círculo, carimbo)
+        return {
+          ...BASE,
+          filtro: "grayscale(1) contrast(1.16) brightness(0.97)",
+          Camadas: () => (
+            <>
+              <Vinheta cor="rgba(0,0,0,0.9)" forca={0.8} />
+              <Grao forca={0.26} />
+            </>
+          ),
+          fonteTitulo: fonteDa("moderna") ?? fontes.titulo,
+          fonteTexto: fonteDa("maquina") ?? fontes.texto,
+          pesoTitulo: 400,
+          destaque: "#d0312d",
+          textoNoDestaque: "#ffffff",
+          textoClaro: "#f1eee8",
+          fundo: "#141312",
+          legenda: { tamanho: 44, caixa: false, noite: true },
+          apresentacao: "quadro",
+        };
+      case "infografico":
+        // Infográfico animado: gráficos, números e contas que se montam no tempo da fala,
+        // num fundo limpo com grade; a cor de destaque só no dado que importa
+        return {
+          ...BASE,
+          filtro: "none",
+          Camadas: () => null,
+          fonteTitulo: interDoInfografico(),
+          fonteTexto: interDoInfografico(),
+          pesoTitulo: 800,
+          destaque: "#f5b841",
+          textoNoDestaque: "#111111",
+          textoClaro: "#eef3f4",
+          fundo: "#0d1b21",
+          mistura: 22,
+          legenda: { tamanho: 44, caixa: false, noite: true },
+          apresentacao: "infografico",
         };
       default:
         return {

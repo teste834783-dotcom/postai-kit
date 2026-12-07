@@ -34,12 +34,14 @@ src/componentes/
   texto/Legendas          legenda da narração, com a palavra falada em destaque
   personagens/Mascote     mascote na cor da marca que fala junto com a narração
   personagens/Apresentador a pessoa falando (vídeo do npm run avatar)
-  cenarios/Cenarios        os 7 lugares do kit e os criados pela equipe (SVG; npm run cenario faz a ficha e grava no canal, npm run cenarios põe no roteiro)
+  cenarios/Cenarios        os 9 lugares do kit (com a garagem e o carro, em Garagem.tsx) e os criados pela equipe (SVG; npm run cenario faz a ficha e grava no canal, npm run cenarios põe no roteiro)
+  objetos/ObjetosDeApoio  aliança, caixinha, terno, vestido, buquê, bolo, presente, convite e taças, na mão ou ao lado (Conversa)
+  personagens/MarcaNaTesta marca ou brilho na testa (campo testa do Conversa e do Mundo3D)
   3d/                     Palco3D (câmera e luzes), Titulo3D (letras com volume na fonte da
                           marca), Cartao3D (foto num cartão girando), Formas3D (formas ao fundo)
   base                    Fundo, Foto, Assinatura (logo), Selo (preço), arquivo()
   cenas/ChamadaFinal      última cena: logo, chamada e @ ou site
-  midia/                  Celular, Navegador, Rolagem (print de site rolando), QrAnimado
+  midia/                  Celular, Navegador, Rolagem (print de site rolando), QrAnimado, QrCode (QR que dá para escanear, num cartão, celular ou convite)
   efeitos/                Toque (dedo com som), Flash
   audio/Som               Som (efeitos de public/sfx) e Musica (trilha que baixa no fim)
   lottie/Animacao         sucesso, confete, estrelas, curtida, seta (nas cores da marca)
@@ -63,9 +65,11 @@ public/narracao/          áudio das narrações (do dono)
 | `Depoimento` | vídeo, 1 a 3 falas | o que clientes disseram, com estrelas (só depoimento real e autorizado) |
 | `Trend` | vídeo, 3 a 14 cortes | cortes na batida da música, zoom e clarão em cada corte |
 | `Narrado` | vídeo, 1 a 12 cenas | uma voz lê a `fala` de cada cena, com legenda animada e mascote opcional; cada cena dura o tempo da fala |
+| `Conversa` | vídeo, 4 a 12 falas | episódio animado 2D (chapado, liso, palito, giz…) com 1 ou 2 personagens do elenco; cada cena é a fala de um personagem (`quem`) ou do **narrador** (sem `quem`): a voz do narrador (`voz` no topo) conta por cima, a legenda sai maior e os personagens fazem a cena pelos `estados`, de boca fechada. Exemplo: `{ "fala": "A Lu nem piscou. Pegou o celular.", "estados": { "organizadora": { "pose": "celular", "expressao": "feliz" } } }`. Ações na palavra exata (`acoes`: pegar/guardar o celular, cair sentado, andar, virar, pular...), câmera que troca de plano sozinha (`camera` na fala para escolher), cenário com cortina e figurino por episódio (`figurino`, `episodio`): ver `conteudo/exemplo-conversa-acoes.json` |
+| `Silhueta` | vídeo, 6 a 10 cenas, 35 a 60 s | um narrador conta sobre paisagens em silhueta (Calvário, estrada, mar, monte, deserto, cidade antiga, jardim) com câmera lenta, clima por cena, título serifado com a palavra dourada, mini-diagramas na palavra dita (A → B, lista, isto \| aquilo) e legenda karaokê; a pergunta do título abre e fecha o vídeo (o loop). Ver `conteudo/exemplo-silhueta.json` |
 | `Documentario` | vídeo longo deitado (1920×1080), até 150 cenas | canal narrado no YouTube: uma voz conta a história sobre pinturas, mapas e fotos em movimento, com capítulos, legenda e cartão final; capa 1280×720 e os capítulos para a descrição (ver `canais/NARRADO.md`) |
 | `Vitrine3D` | vídeo, 1 a 5 produtos | título em letras 3D e cada produto num cartão 3D girando, com nome e preço |
-| `Carrossel` | fotos 4:5, 2 a 10 | capa, itens (com foto e preço opcionais) e final |
+| `Carrossel` | fotos 4:5, 2 a 10 | `modelo`: foto-frase, dicas, versiculo, post ou produto (o de antes); capa, itens e final. Exemplos em `conteudo/exemplo-carrossel-*.json`; o carrossel automático do canal segue `rotinas/carrossel.md` (agentes redatora-de-carrossel e critica-de-carrossel) |
 | `Capa` | imagem 9:16 | capa do vídeo, gerada junto com ele |
 
 O formato de cada um está no `schema` do arquivo do molde; os valores padrão (efeitos ligados, bpm,
@@ -76,10 +80,13 @@ fundo) entram sozinhos. Exemplos prontos em `conteudo/exemplo-*.json`.
 ```bash
 npm run previa -- conteudo/<nome>.json        # um quadro de cada cena, em out/<nome>/
 npm run renderizar -- conteudo/<nome>.json    # vídeo + capa (ou slides) e info.json
+#   vídeo longo (Documentario ou mais de 3 min) sai em blocos de 90 s, cada um num navegador novo;
+#   se parar no meio, rodar o mesmo comando continua do bloco que faltava (--inteiro: de uma vez)
 npm run capturar-site -- https://site nome    # print da página inteira em public/sites/ (+ --computador)
 npm run buscar-fotos -- --candidatos x="termo em inglês"   # fotos CC0 em public/fotos/
 npm run voz:instalar [-- --mascote]           # instala a narração neste computador (uma vez, ~1,2 GB)
 npm run narrar -- conteudo/<nome>.json        # voz, legenda e conferência das cenas com "fala"
+#   com a voz do Google (canais/<canal>/vozes.json): ESPERAR_COTA e saída 75 = a cota acabou, o vídeo espera
 npm run avatar:instalar                       # avatar falante (placa NVIDIA; uma vez, ~7 GB)
 npm run avatar -- conteudo/<nome>.json        # a pessoa falando, cena por cena (depois do narrar)
 npm run lottie                                # refaz as animações com as cores da marca

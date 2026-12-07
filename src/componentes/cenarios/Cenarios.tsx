@@ -2,6 +2,7 @@ import React from "react";
 import { useCurrentFrame } from "remotion";
 import { TRACO } from "../personagens/Boneco";
 import { Atelie } from "./Atelie";
+import { Carro, Garagem, PainelDoCarro } from "./Garagem";
 
 // Cenários 9:16 em vetor para o molde Conversa. Todos deixam o chão em
 // y ≈ 1490 e o meio da tela livre, onde ficam os personagens.
@@ -206,6 +207,22 @@ export const SofaNaFrente: React.FC = () => (
   </svg>
 );
 
+/**
+ * Uma poltrona na frente de quem senta onde o cenário não tem móvel (26/11/2026: "sentou
+ * no sofá" na casa da sogra virava a pessoa em pé). O assento e os braços cobrem as pernas,
+ * na mesma altura do sofá da sala; centro = o meio do personagem na tela.
+ */
+export const PoltronaNaFrente: React.FC<{ centro: number; subir?: number }> = ({ centro, subir = 0 }) => (
+  <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0, pointerEvents: "none", transform: `translateY(${-subir}px)` }}>
+    {/* Estreita o bastante para duas poltronas lado a lado (centros a 440 px) não se encostarem */}
+    <rect x={centro - 180} y={1410} width={360} height={160} rx={28} fill="#D98C5F" stroke={TRACO} strokeWidth={6} />
+    <rect x={centro - 210} y={1300} width={70} height={280} rx={32} fill="#C27A4F" stroke={TRACO} strokeWidth={6} />
+    <rect x={centro + 140} y={1300} width={70} height={280} rx={32} fill="#C27A4F" stroke={TRACO} strokeWidth={6} />
+    <rect x={centro - 170} y={1570} width={24} height={40} fill={TRACO} />
+    <rect x={centro + 146} y={1570} width={24} height={40} fill={TRACO} />
+  </svg>
+);
+
 /** Cozinha: azulejos, bancada com a pia e a geladeira à direita (de onde a criatura pode sair) */
 export const Cozinha: React.FC = () => (
   <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0 }}>
@@ -243,15 +260,29 @@ export const Banheiro: React.FC = () => (
   </svg>
 );
 
-export const CENARIOS = { atelie: Atelie, escritorio: Escritorio, cafe: Cafe, quarto: Quarto, sala: Sala, cozinha: Cozinha, banheiro: Banheiro } as const;
+export const CENARIOS = {
+  atelie: Atelie,
+  escritorio: Escritorio,
+  cafe: Cafe,
+  quarto: Quarto,
+  sala: Sala,
+  cozinha: Cozinha,
+  banheiro: Banheiro,
+  // 26/11/2026: garagem (o carro estacionado ao fundo) e dentro do carro (painel e volante na frente)
+  garagem: Garagem,
+  carro: Carro,
+} as const;
 
 /** Objetos do cenário de onde uma criatura pode sair (ponto na tela, 1080x1920) */
 export const ORIGEM_NO_CENARIO: Partial<Record<keyof typeof CENARIOS, { objeto: string; x: number; y: number }>> = {
   cozinha: { objeto: "geladeira", x: 880, y: 1120 },
   banheiro: { objeto: "espelho", x: 830, y: 790 },
+  carro: { objeto: "retrovisor", x: 540, y: 456 },
 };
 /** O que fica na frente dos personagens em alguns cenários (a cama do quarto) */
-export const FRENTE_DO_CENARIO: Partial<Record<keyof typeof CENARIOS, React.FC>> = { quarto: CamaNaFrente, sala: SofaNaFrente };
+export const FRENTE_DO_CENARIO: Partial<Record<keyof typeof CENARIOS, React.FC>> = { quarto: CamaNaFrente, sala: SofaNaFrente, carro: PainelDoCarro };
+/** Cenários em que todos ficam atrás da frente e os dois podem sentar (no carro, os dois bancos da frente) */
+export const TODOS_ATRAS_DA_FRENTE: readonly string[] = ["carro"];
 export type NomeDoCenario = keyof typeof CENARIOS;
 
 // ---- Cenários criados pela equipe ----

@@ -86,7 +86,42 @@ Use **o mesmo termo** da busca das candidatas: assim o comando pega exatamente a
 guardadas), sem buscar de novo.
 
 Na dúvida sobre uma (rosto pequeno, texto), abra a imagem grande gravada antes de pô-la no roteiro.
-Ponha `"foto": "fotos/<peça>/<nome>.jpg"` em cada cena (e `"inteira": true` nos retratos e mapas).
+Ponha `"foto": "fotos/<peça>/<nome>.jpg"` em cada cena (e `"inteira": true` nos retratos e mapas). Se a imagem
+tem texto escrito na parte de baixo (legenda de gravura, letreiro, inscrição), ponha `"legendaNoAlto": true` na cena: a
+legenda do vídeo sobe e não fica em cima do texto.
+
+**Foco:** a foto deitada enche a tela cortando as sobras (uma pintura mais alta que a tela perde em cima e embaixo) e
+a câmera aproxima e afasta em volta do meio. Quando o que importa não está no meio (os rostos no alto de uma pintura
+deitada, a figura num canto), olhe a imagem e ponha `"foco": [x, y]` (em % da imagem, 0,0 = canto de cima à esquerda,
+ex.: `[50, 20]` para rostos no alto) ou `"foco": "topo"` (também `"base"`, `"esquerda"`, `"direita"`): o corte e o
+zoom ficam em volta dele. Confira na prévia que o rosto ficou inteiro.
+
+**Bordas:** o `buscar-fotos` corta sozinho a borda lisa (cinza, branca ou preta) e a faixa com a legenda do arquivo
+que vêm nas gravuras de museu, e diz quanto cortou. Margem de papel velho, manchado ou rasgado ele não corta (não dá
+para ter certeza): abra a imagem e corte à mão, em % de cada lado:
+`npm run recortar-bordas -- public/fotos/<peça>/<nome>.jpg --corte esquerda,cima,direita,baixo` (ex.: `--corte 10,20,10,15`);
+abra de novo e confira que só a margem saiu.
+
+No modelo **Colagem** (o `estilo.modelo` do roteiro), em umas 1 a cada 3 cenas, olhe a imagem e marque
+`"detalhe": [x, y]` (em % da imagem, 0,0 = canto de cima à esquerda) no ponto que a fala cita: o rosto de quem fala,
+o objeto, a inscrição. Ele sai ampliado num recorte redondo com um círculo de marca-texto. Marque um ponto que dê
+para reconhecer ampliado 3 vezes (não um borrão). Na Colagem a imagem aparece num recorte de papel menor que a tela (uns 70%),
+com retícula de impressão e um pouco apagada: prefira imagens com a figura grande e clara, sem detalhe miúdo.
+
+No modelo **Quadro de evidências** (`evidencias`), cada imagem vira uma foto em preto e branco presa num quadro,
+como prova de uma investigação: use **fotos reais de arquivo, pinturas, gravuras, documentos e mapas** de domínio
+público. **Nada de rosto gerado por IA** nas peças (no último caso, IA só para lugar ou objeto, sem gente de perto),
+e nada de violência gráfica (corpo ferido, sangue). Prefira imagens com contraste, que leiam bem em preto e branco
+num cartão menor que a tela. Marque `"detalhe": [x, y]` (1 a cada 4 cenas) no ponto que a fala cita: ali se desenha
+um círculo vermelho e a câmera chega perto (um rosto, um objeto, uma assinatura). Para cena de `rota`, um mapa
+antigo de verdade (a rota se desenha nele); sem mapa bom, deixe a cena sem `foto` (sai um mapa desenhado).
+
+No modelo **Infográfico animado** (`infografico`), a maioria das cenas é um gráfico desenhado pelo kit (campo
+`grafico`): essas cenas **não levam foto** (não busque imagem para elas e não mexa no `grafico`). Só as cenas sem
+`grafico` que têm `busca` precisam de imagem: ela aparece num cartão limpo, menor que a tela (uns 1280x680), então
+prefira fotos atuais, nítidas e claras (pessoas no dia a dia, dinheiro, mercado, cidade, laboratório), sem texto
+escrito e sem marca. Cena sem gráfico e sem imagem boa: deixe sem `foto` e ponha `icone` (ex.: `"ampulheta"`; a
+lista está no `canais/NARRADO.md`) com a `palavra` da roteirista. A capa continua precisando de `capa.foto`.
 
 **Cena com `lugares` (mapa animado):** escolha um mapa antigo de domínio público onde **todos** os lugares
 aparecem, abra a imagem (Read) e ponha em `rota` onde fica cada lugar, em % da imagem, na mesma ordem:
@@ -101,6 +136,6 @@ Regras:
   (ela continua a imagem anterior, mais tempo na tela) e espalhe as imagens que achou, uma a cada 2 ou 3 cenas. Só a
   cena 1 precisa de imagem; o vídeo só não sai com mais de 2/3 das cenas sem imagem;
 - use as imagens mais fortes nos começos de capítulo;
-- `capa.foto`: a imagem mais marcante e legível pequena. Escolha também o `capa.modelo` (ver "Capa" no `canais/NARRADO.md`; só os que o `canal-postai.md` permite) e, se ele marca um detalhe, a `capa.marca`: confira com `npm run renderizar -- conteudo/<arquivo>.json --capa` e abra a `out/<arquivo>/capa.jpg` até o círculo, a seta, a lupa ou o carimbo cair no lugar certo.
+- `capa.foto`: a imagem mais marcante e legível pequena (no modelo `cinema`, o retrato de IA gerado com `--capa`: veja "Capa" no `canais/NARRADO.md`). Escolha também o `capa.modelo` (ver "Capa" no `canais/NARRADO.md`; só os que o `canal-postai.md` permite) e, se ele marca um detalhe, a `capa.marca`: confira com `npm run renderizar -- conteudo/<arquivo>.json --capa` e abra a `out/<arquivo>/capa.jpg` até o círculo, a seta, a lupa ou o carimbo cair no lugar certo.
 
 Responda com quantas imagens diferentes, as cenas que ficaram sem uma boa (se alguma) e o que você fez com elas.

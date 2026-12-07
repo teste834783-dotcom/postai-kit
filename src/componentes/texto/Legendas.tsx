@@ -1,7 +1,8 @@
 import React, { useMemo } from "react";
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { cores, fontes } from "../../nucleo/marca";
-import { paginar, type Legenda } from "./paginar";
+import { espalharPalavras, paginar, type Legenda } from "./paginar";
+import { useConferirTexto } from "../conferir";
 
 // Legenda animada da narração, no estilo das redes: poucas palavras por vez e
 // a palavra que está sendo dita numa etiqueta na cor de destaque. O tempo de cada
@@ -25,25 +26,39 @@ export const Legendas: React.FC<{
   peso?: number;
   destaque?: string;
   textoNoDestaque?: string;
+  /** Noite: a cor das palavras que não estão sendo faladas (padrão: branco) */
+  corDoTexto?: string;
+  /**
+   * Silêncio (ms) entre uma página e a próxima em que a legenda continua na tela: entre as
+   * falas de uma conversa ela não pisca. Sem isso (0), some 0,7 s depois da última palavra.
+   */
+  emendarMs?: number;
   style?: React.CSSProperties;
-}> = ({ legendas, atraso = 0, tamanho = 76, caixa = false, largura = 940, noite = false, fonte, peso, destaque, textoNoDestaque, style }) => {
+}> = ({ legendas, atraso = 0, tamanho = 76, caixa = false, largura = 940, noite = false, fonte, peso, destaque, textoNoDestaque, corDoTexto = "#FFFFFF", emendarMs = 0, style }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
+  const medida = useConferirTexto<HTMLDivElement>("legenda");
   const agora = ((frame - atraso) / fps) * 1000;
   // Letras que cabem numa linha nesta fonte (grossa: ~0,62 da altura por letra), menos a caixa e a etiqueta
   const maxLetras = Math.max(8, Math.floor((largura - (caixa ? tamanho * 0.7 : 0)) / (tamanho * 0.62)));
-  const pages = useMemo(() => paginar(legendas, maxLetras), [legendas, maxLetras]);
+  // As palavras que o Whisper deu coladas (número por extenso) ganham tempo antes de virar páginas
+  const pages = useMemo(() => paginar(espalharPalavras(legendas), maxLetras), [legendas, maxLetras]);
   // A página fica até a próxima começar (sem piscar entre uma e outra)
-  const pagina = pages.filter((p) => p.startMs <= agora).pop();
+  const indice = pages.filter((p) => p.startMs <= agora).length - 1;
+  const pagina = pages[indice];
   if (!pagina) return null;
-  // Depois da última palavra da página, a legenda some (antes ficava congelada até o fim)
+  // Depois da última palavra da página, a legenda some (antes ficava congelada até o fim),
+  // a não ser que a próxima venha logo (emendarMs)
   const fimDaPagina = pagina.tokens[pagina.tokens.length - 1].toMs;
-  if (agora > fimDaPagina + 700) return null;
+  const proxima = pages[indice + 1];
+  const emenda = emendarMs > 0 && proxima !== undefined && proxima.startMs - fimDaPagina <= emendarMs;
+  if (agora > fimDaPagina + 700 && !emenda) return null;
   const desdeOInicio = agora - pagina.startMs;
   const entrada = interpolate(desdeOInicio, [0, 120], [0.85, 1], { extrapolateRight: "clamp" });
   return (
     <AbsoluteFill style={{ justifyContent: "flex-start", alignItems: "center", ...style }}>
       <div
+        ref={medida}
         style={{
           scale: String(entrada),
           display: "flex",
@@ -72,7 +87,7 @@ export const Legendas: React.FC<{
                 color: noite
                   ? falando
                     ? (destaque ?? "#F5C94A")
-                    : "#FFFFFF"
+                    : corDoTexto
                   : falando
                     ? (textoNoDestaque ?? cores.textoNoDestaque)
                     : cores.texto,

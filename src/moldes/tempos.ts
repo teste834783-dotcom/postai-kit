@@ -6,6 +6,9 @@ import { CENAS_DOS_MEUS_MOLDES } from "./meus/tempos.ts";
 
 export const FPS = 30;
 
+/** O fim do short do vídeo longo (CorteVertical), em quadros */
+export const QUADROS_DO_FIM_DO_CORTE = 75;
+
 /** Cartão final do Documentario (vídeo longo), em quadros */
 export const QUADROS_DO_ENCERRAMENTO = 150;
 
@@ -52,13 +55,51 @@ export function quadrosDaFala(cena: CenaNarrada) {
   return Math.max(60, Math.ceil(palavras * 0.36 * FPS) + TEMPOS.antesDaFala + TEMPOS.depoisDaFala);
 }
 
+/**
+ * Documentario: a duração de cada cena. A cena que vem antes de um capítulo
+ * ganha um respiro no fim (menos de 1 s) para o capítulo começar num segundo
+ * inteiro (30/11/2026): a lista de capítulos da descrição do YouTube só tem
+ * segundos e arredondava para baixo, e o cartão entrava até 1,5 s depois do
+ * tempo listado. Agora o tempo da lista é o quadro exato em que o cartão entra.
+ */
+export function quadrosDasCenasDoDocumentario(cenas: Array<CenaNarrada & { capitulo?: string }>) {
+  const duracoes = cenas.map(quadrosDaFala);
+  let inicio = 0;
+  duracoes.forEach((d, i) => {
+    const resto = (inicio + d) % FPS;
+    if (cenas[i + 1]?.capitulo && resto) duracoes[i] += FPS - resto;
+    inicio += duracoes[i];
+  });
+  return duracoes;
+}
+
+/**
+ * Conversa: a fala é do NARRADOR (que não aparece) quando a cena não tem "quem" ou
+ * tem quem "narrador" e ninguém do elenco tem esse id. O mesmo jeito do Mundo3D
+ * (sem "quem" = narrador); o molde, o narrar, o conferir e o quadros usam isto.
+ */
+export const falaDoNarrador = (quem: string | undefined, idsDoElenco: string[]) =>
+  !quem || (quem === "narrador" && !idsDoElenco.includes("narrador"));
+
 /** Conversa: respiro antes da primeira fala, entre as falas e no fim */
 export const CONVERSA = { inicio: 20, entreFalas: 12, fim: 18, ctaFinal: 105, final: 150 } as const;
 /** O trecho do vídeo real do app no fim do Conversa (de 1 a 6 s), antes do cartão final */
 export const quadrosDoVideoDoApp = (v: { de: number; ate: number }) => Math.round(Math.min(6, Math.max(1, v.ate - v.de)) * 30);
 
-/** Mundo3D: respiro entre as cenas, o tempo da queda (na cena que tem) e o cartão do fim */
-export const MUNDO3D = { entreCenas: 10, queda: 16, cartao: 105, final: 150 } as const;
+/** Mundo3D: respiro entre as cenas, o tempo da queda (na cena que tem) e o fim da marca (grua, placa, cinema ou pose: 4 s) */
+export const MUNDO3D = { entreCenas: 10, queda: 16, cartao: 120, final: 150 } as const;
+
+/**
+ * Silhueta: o respiro antes da voz em cada cena, o respiro depois (a câmera
+ * segue andando e a cena seguinte entra por cima, devagar), a frase na luz e o
+ * cartão do fim. O título aparece desde o quadro 0, junto com a primeira fala.
+ */
+export const SILHUETA = { antes: 6, depois: 14, transicao: 18, final: 150, ctaFinal: 105 } as const;
+
+/** Uma cena do Silhueta: o respiro, a fala (a voz ou a estimativa) e o respiro depois */
+export function quadrosDaCenaSilhueta(cena: CenaNarrada) {
+  return SILHUETA.antes + quadrosDaFalaConversa(cena) + SILHUETA.depois;
+}
 
 /** Tempo estimado de cada palavra (antes da voz): curtas ~0,2 s, longas ~0,5 s, pausa na pontuação */
 export function estimarPalavras(fala: string) {
@@ -110,9 +151,14 @@ export function cenasDoMolde(molde: string, c: Conteudo): number[] {
     case "Narrado":
       return [...((c.cenas ?? []) as CenaNarrada[]).map(quadrosDaFala), TEMPOS.chamada];
     case "Documentario":
-      return [...((c.cenas ?? []) as CenaNarrada[]).map(quadrosDaFala), ...(c.encerramento ? [QUADROS_DO_ENCERRAMENTO] : [])];
+      return [...quadrosDasCenasDoDocumentario((c.cenas ?? []) as CenaNarrada[]), ...(c.encerramento ? [QUADROS_DO_ENCERRAMENTO] : [])];
+    // O short do vídeo longo: as cenas do trecho e o "Vídeo completo no canal"
+    case "CorteVertical":
+      return [...((c.cenas ?? []) as CenaNarrada[]).map(quadrosDaFala), QUADROS_DO_FIM_DO_CORTE];
     case "Mundo3D":
       return [...((c.cenas ?? []) as Array<{ fala?: string; narracao?: { duracaoSeg: number }; queda?: string }>).map(quadrosDaCenaDoMundo3D), ...(c.final ? [MUNDO3D.final] : []), ...(c.ctaFinal ? [MUNDO3D.cartao] : [])];
+    case "Silhueta":
+      return [...((c.cenas ?? []) as CenaNarrada[]).map(quadrosDaCenaSilhueta), ...(c.final ? [SILHUETA.final] : []), ...(c.ctaFinal ? [SILHUETA.ctaFinal] : [])];
     case "Conversa":
       return [
         CONVERSA.inicio,
@@ -169,9 +215,11 @@ export const MOLDES_DE_VIDEO = [
   "Trend",
   "Narrado",
   "Documentario",
+  "CorteVertical",
   "Vitrine3D",
   "Conversa",
   "Mundo3D",
+  "Silhueta",
   ...Object.keys(CENAS_DOS_MEUS_MOLDES),
 ];
 

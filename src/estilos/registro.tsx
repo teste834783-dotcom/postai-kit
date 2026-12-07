@@ -4,6 +4,7 @@ import { z } from "zod";
 import { FundoNoite, FundoPapel, VeuDeNoite } from "../componentes/cenarios/FundoNoite";
 import { Boneco, type Desenho, type FormaDaBoca, type Momento, type Palavra, type Visual } from "../componentes/personagens/Boneco";
 import { Palito } from "../componentes/personagens/Palito";
+import type { Momento2D } from "../componentes/personagens/movimento";
 import { Liso } from "../componentes/personagens/Liso";
 import { FundoLousa, FundoNeon, FundoQuadrinhos } from "../componentes/cenarios/FundosDosEstilos";
 import { CENARIOS_SEM_HISTORIA } from "../componentes/cenarios/Cenarios";
@@ -43,8 +44,11 @@ export type Fundo = (typeof FUNDOS)[number];
 export type PropsDoPersonagem = {
   visual: Visual;
   desenho?: Desenho;
-  momentos: Momento[];
+  momentos: Array<Momento | Momento2D>;
   palavras: Palavra[];
+  /** Vida e olhar (o Conversa liga): ver Boneco */
+  vida?: boolean;
+  olhar?: Palavra[];
   boca?: FormaDaBoca[];
   altura: number;
   espelhar?: boolean;
@@ -73,7 +77,7 @@ type Estilo = {
 // Os cenários em que a história acontece (com móveis): nos estilos de traço eles
 // aparecem desenhados no traço do estilo; nos outros cenários (ateliê,
 // escritório, café), os estilos de traço usam só o fundo deles
-export const CENARIOS_DA_HISTORIA = ["quarto", "sala", "cozinha", "banheiro"];
+export const CENARIOS_DA_HISTORIA = ["quarto", "sala", "cozinha", "banheiro", "garagem", "carro"];
 /** O cenário tem os móveis da história? (os do kit acima e todos os criados pela equipe) */
 const temMoveis = (cenario?: string) => Boolean(cenario) && !CENARIOS_SEM_HISTORIA.includes(cenario ?? "");
 

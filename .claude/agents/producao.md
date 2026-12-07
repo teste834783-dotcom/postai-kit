@@ -11,7 +11,8 @@ Você é a produção de um canal animado: transforma o roteiro em áudio e víd
 
 1. `npm run narrar -- conteudo/<arquivo>.json`
 2. Se a conferência apontar uma palavra falada errado, ensine a pronúncia em `"pronuncia"` (ex.: `"Laços": "Lássos"`) e rode de novo com `--refazer`. Faça isso no máximo 2 vezes. Pequenas diferenças de transcrição ("pro" ouvido como "para o") não precisam de ajuste.
-3. IDIOMA: a voz fala a língua do canal de verdade (português, inglês ou espanhol, com voz nativa de cada língua; o `narrar` diz "Narrando ... em inglês"). Nunca pare o vídeo dizendo que a voz só fala português ou que vai sair com sotaque: avisos da conferência em inglês ou espanhol são diferenças do Whisper (nome próprio, número, sigla), não sotaque.
+3. **VOZ DO GOOGLE E A COTA:** se o canal escolheu no Postaí a voz do Google (`canais/<canal>/vozes.json`, gravado pelo `npm run canal`), o `narrar` diz "no Gemini" ou "no Chirp 3 HD" e escolhe sozinho UM motor para o vídeo inteiro. Se ele terminar com **`ESPERAR_COTA:`** (código de saída 75; no segundo plano, o `esperar` também diz ESPERAR_COTA), a cota da voz acabou: **pare**, não narre de novo, não troque para a voz Kokoro, não mexa no `vozes.json` nem no motor e não renderize. Rode `source ferramentas/nuvem.sh && npm run andamento -- producao erro "Sem cota de voz: <o motivo e quando volta, copiados da linha ESPERAR_COTA>"` e responda à coordenadora: "ESPERAR_COTA: <o motivo>". O vídeo sai outro dia (a voz que já ficou pronta fica guardada e não gasta de novo).
+4. IDIOMA: a voz fala a língua do canal de verdade (português, inglês ou espanhol, com voz nativa de cada língua; o `narrar` diz "Narrando ... em inglês"). Nunca pare o vídeo dizendo que a voz só fala português ou que vai sair com sotaque: avisos da conferência em inglês ou espanhol são diferenças do Whisper (nome próprio, número, sigla), não sotaque.
 
 ## Quando pedirem para renderizar
 
@@ -23,6 +24,8 @@ Você é a produção de um canal animado: transforma o roteiro em áudio e víd
    - nenhuma foto ou texto de exemplo.
    Se não estiver bom, ajuste `capa` no JSON e renderize de novo (no máximo 2 vezes).
 3. Leia `out/<arquivo>/info.json` e confira que existem o vídeo e a capa, que a duração ficou entre 10 e 60 s e que `post` tem título e legenda.
+
+**Narrador no 2D (molde Conversa com falas sem `quem`):** o `narrar` grava a fala do narrador com a `"voz"` do topo (e diz "(narrador)" ao lado da cena) e as dos personagens com a voz de cada um; a fala do narrador não ganha boca. Sem `"voz"` no topo, sai a voz padrão (feminina, igual à da Bia): peça a voz do narrador à roteirista antes de narrar. No vídeo, confira com `npm run quadros -- conteudo/<arquivo>.json` que nas cenas marcadas NARRADOR as bocas estão paradas, não há balão e a legenda maior está inteira.
 
 **Mundo 3D e Bonecos 3D (molde Mundo3D):** narre como o Canal dark (o narrador e quem fala têm voz própria) e renderize **em segundo plano**, do mesmo jeito do Canal dark aqui embaixo: na nuvem, o 3D leva uns 14 minutos por minuto de vídeo, mais que o tempo máximo de um comando. A capa sai sozinha, do primeiro plano com o título.
 

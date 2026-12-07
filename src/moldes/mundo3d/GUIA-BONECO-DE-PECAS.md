@@ -20,6 +20,9 @@ A equipe escolhe só o lugar da história em `cenario.ambiente`, e o mundo e a r
 | `reino`   | grama, árvores e um castelo de pedra com torres no fundo   | túnica curta ou comprida                            |
 | `mar`     | praia de areia, o mar no fundo, barcos a vela, palmeiras   | túnica curta, às vezes turbante                     |
 | `salao`   | salão do trono: chão de pedra, tapete, colunas, o trono    | roupa comprida e capa; véu (cabelo comprido)        |
+| `serra`   | estrada de asfalto com a curva, mureta, placas de curva, o vale e o carro que desce | roupa de hoje                    |
+| `sertao`  | terra rachada, mandacaru, galho seco, casinha de taipa, serras baixas | roupa de hoje, às vezes chapéu    |
+| `europa`  | praça de pedra, sobrados com veneziana, torre com relógio, chafariz, postes | roupa de hoje                 |
 
 Gestos (em `estados` de cada cena): `apontando` (o braço esticado), `caido` (tomba de lado e fica deitado; a
 câmera mira o corpo) e `ate` [x, z] (a pessoa anda até lá durante a cena e continua de lá nas próximas).
@@ -62,8 +65,68 @@ câmera mira o corpo) e `ate` [x, z] (a pessoa anda até lá durante a cena e co
 - **Barba:** `detalhes3d.barba: true` (na cor do cabelo).
 - **Cabelo:** `ondulado` = longo (com mechas dos lados), `curto`, `chanel` (com franja) e `coque`.
 
+## Animação (27/11/2026)
+
+O boneco ganhou cotovelo, joelho, tronco e pescoço. A animação fica em `animacao.ts` (posturas, mistura,
+passo, vida), `atuacao.ts` (o roteiro vira a trilha de cada um) e `filmagem.ts`/`camera.ts` (os planos).
+Formato e exemplo completo: `conteudo/exemplo-acoes-3d.json` (ações na palavra, entregar, abraçar, lugar por
+cena, personagem só em algumas cenas, figurino).
+
+- **Postura**: os ângulos de todas as juntas. As que encostam a mão em algum lugar (quadril, queixo, rosto, a
+  outra mão) são feitas por alvo (`bracoAte`, IK de dois ossos), uma vez ao carregar. O braço alcança uns 0,55 m
+  a partir do ombro: a cabeça é grande, então a mão no rosto pede a cabeça um pouco baixa.
+- **Por cima da postura** (28/11/2026): `olhar-cima` e `olhar-baixo` mexem só a cabeça e o tronco, e os gestos
+  de braço na palavra (`orar`, `levantar-bracos`, `chorar`, `acenar`, `apontar`...) mantêm as pernas: quem está
+  ajoelhado ou sentado continua assim. Para levantar, `levantar` (ou um estado da cena com outra pose).
+- **Mistura**: toda troca leva de 10 a 18 quadros (o ombro mistura por quatérnio, pelo caminho mais curto), com
+  uma pontinha de passagem no fim. Nada pula: quem não tem estado numa cena continua como estava, e a
+  antecipação do gesto nunca passa para a cena anterior.
+- **Vida**: respira, pisca (cada um no seu tempo), troca o peso de perna, a cabeça vira para quem fala (até 28
+  graus, para o rosto não sumir), a mão livre marca as palavras de quem fala e quem ouve acena com a cabeça.
+- **Passo**: a fase do passo vem da distância andada (o pé não escorrega) e o quadril se ajusta para a perna de
+  apoio tocar o chão (`alturaDoQuadril`): nada afunda nem flutua, também ajoelhado e sentado. Correndo, os
+  braços descem.
+- **Câmera**: sempre do lado da frente (regra dos 180 graus), o rosto do foco sempre no mesmo lugar da tela,
+  movimento suave por plano, um plano novo a cada pausa da frase (nada de corte com o título na tela), plano
+  aberto com o grupo inteiro, ninguém do elenco na frente do rosto nem colado na lente, multidão encostada em
+  alguém do elenco sai do plano, nada (árvore, casa, pedra, grama) no caminho da lente; `detalhe` mostra as mãos.
+  O ângulo de cada tomada é escolhido para o rosto do foco não ficar coberto do começo ao fim dela (também o
+  ajoelhado ao lado de quem está de pé): de lado e, se precisar, um pouco de cima. Se nenhum ângulo livra o rosto,
+  o `npm run conferir` avisa (`mundo3d/plano.ts` faz a mesma conta do molde).
+- **Luz**: sol com sombra (acompanha onde a cena acontece; só bonecos e objetos fazem sombra), luz do céu,
+  contraluz, reflexo macio, céu em degradê e névoa de longe; `cenario.hora` muda tudo (dia, tarde, noite). No
+  render por software (nuvem, 28/11/2026): o sol não faz sombra (custava 12% do tempo), ficam as sombras de
+  contato (o círculo macio, mais escuro, sob os pés e sob os objetos), o cenário fosco (chão, grama,
+  montanhas, árvores, casas) usa material simples (`software.tsx`) e não há o reflexo macio: 150 quadros
+  saíram 19% a 25% mais rápidos. Na placa de vídeo fica tudo ligado, igual a antes.
+- **Roupa**: 5 variações por personagem (`figurino`), a mesma pessoa.
+- **Rua viva** (`figurantes.tsx`, `cenario.figurantes`): na cidade, no moderno, na aldeia e no mar, gente passa
+  andando no fundo, um veículo atravessa de vez em quando (carro no moderno, carroça com burro nos antigos) e
+  um gato fica sentado num canto. Longe do elenco; com multidão na história, só o gato.
+
+## Lugares novos e texto na cena (28/11/2026)
+
+- `serra`, `sertao` e `europa` ficam em `lugaresNovos.tsx` (a geometria da estrada, conta pura, em `estrada.ts`). Na serra o
+  elenco fica no acostamento, na frente da estrada (z de 1 a 4); a estrada corre atrás (z -4), faz a curva à esquerda e some no
+  fundo, e atrás da mureta o chão acaba no vale (nada de planta, grama ou pedra no asfalto nem no vale). Leves para o render
+  por software: material fosco, o cenário não faz sombra, as árvores do vale numa malha só.
+- O texto na cena (`rotulos` da cena): a placa é 3D (`placa.tsx`, o texto num canvas); a etiqueta de lugar e data, o nome e o
+  bilhete são 2D, por cima (`src/componentes/rotulos/`).
+
+## O fim do vídeo (28/11/2026)
+
+- Sem o cartão branco do kit: o fim é dentro da cena, em 4 s (`MUNDO3D.cartao`), de quatro jeitos (`fim.ts`): `grua` (a câmera
+  sobe e recua, o elenco acena e a chamada aparece no céu), `placa` (o `LetreiroDoFim3D` de `placa.tsx` brota do chão atrás do
+  elenco: madeira, pedra, placa verde de estrada ou azul de rua, pelo lugar, com o logo, a chamada e o @), `cinema` (o
+  `Freeze` congela o último quadro, que desfoca e escurece; faixas pretas e o letreiro) e `pose` (o elenco em fila, de frente,
+  comemorando e acenando, com confete e a chamada embaixo). Na grua, placa e pose quem está na última cena fica em fila no
+  meio, vira para a câmera e faz o gesto; a câmera do fim é própria, num corte, e abre para caber o grupo.
+- A escolha: `fimDoVideo3d` no roteiro; sem ele, o renderizar usa o número do episódio (`episodios.md` do canal), e sem
+  registro o molde usa o título. Com `qr`, a placa vira cinema. O texto 2D fica em `FimDoVideo.tsx` (tudo acima de 1540 px).
+- A regra do fim do kit continua: sem `ctaFinal` (só a vinheta ou a frase na luz), não há fim.
+
 ## O que ainda falta
 
-- Andar de um ponto a outro na cena (o balanço das pernas já existe; falta o caminho).
-- Mãos que seguram objetos (cajado, pão, pergaminho).
-- Mais lugares: mar e barco, monte, dentro do palácio e da casa.
+- Dedos (a mão é uma luva) e cabelo com fios (o cabelo é bloco e só balança).
+- Profundidade de campo (o fundo desfocado): o three não tem isso pronto sem um passo a mais de render.
+- Acontecimentos físicos na palavra (algo cair, afundar, rachar, a tela tremer) e o objeto que a fala cita aparecendo sozinho (ex.: bolo com 11 velas).

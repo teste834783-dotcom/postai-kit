@@ -22,6 +22,8 @@
 //   final e o CRÉDITO vai obrigatório na legenda do post, anotado no CREDITOS.md),
 //   --fonte ia (gera a imagem com IA pelo Postaí: só cena de clima, sem nome de modelo, marca ou pessoa real;
 //   é também o último recurso sozinho quando nenhum acervo tem a cena; até 40 por dia; marca o vídeo como sintético),
+//   --capa [--rosto esquerda|direita] (capa "cinema" do Canal dark: gera 1 retrato de cinema do personagem
+//   principal com IA, deitado, o rosto no lado pedido; o termo é a descrição em inglês, sem nome; fora do banco),
 //   --fonte pixabay (fotos e ilustrações modernas do Pixabay, uso comercial sem crédito; passa pelo
 //   Postaí, que tem a chave: precisa do passe da rotina ou da POSTAI_CHAVE)
 // As opções de cada item ficam em _candidatos/<item>.json: a escolha (#n) pega exatamente a que
@@ -30,7 +32,8 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { acharBordasNosPixels, AMOSTRA_NO_STDOUT, descreverRecorte, filtroDoRecorte } from "./bordas.mts";
 import { ferramenta } from "./postai.ts";
 
 type Foto = {
@@ -81,9 +84,15 @@ const flag = (nome: string) => {
 };
 
 const pasta = opcao("pasta") ?? "fotos";
-const fonte = opcao("fonte");
+// --capa (26/11/2026, capa "cinema" do Canal dark): 1 retrato de cinema do personagem
+// principal, gerado com IA, deitado, com o rosto no lado de --rosto (o título vai no
+// outro). Não vai para o banco geral: o rosto é desta capa, não de uma cena qualquer
+const paraCapa = flag("capa");
+const rostoDaCapa = opcao("rosto") === "esquerda" ? "esquerda" : "direita";
+const fontePedida = opcao("fonte");
+const fonte = paraCapa ? "ia" : fontePedida;
 const candidatos = flag("candidatos");
-const deitadas = flag("deitadas");
+const deitadas = flag("deitadas") || paraCapa;
 // Estas opções saem de args antes de os itens serem lidos (senão "--sem-banco" vira "item inválido")
 const semBanco = flag("sem-banco");
 const nichoPedido = opcao("nicho");
@@ -92,8 +101,29 @@ if (args.length === 0) {
   process.exit(1);
 }
 const itens = args.map((a) => {
+  // Só a escolha, sem o termo (24/11/2026: "ia_ora#1" depois do --candidatos
+  // dava "Item inválido"): o termo vem das opções guardadas desse item
+  const soEscolha = a.match(/^([\p{L}\p{N}_-]+)#(\d+)$/u);
+  if (soEscolha) {
+    const arquivo = soEscolha[1].normalize("NFD").replace(/\p{M}/gu, "");
+    const guardadas = join("public", pasta, "_candidatos", `${arquivo}.json`);
+    if (!existsSync(guardadas)) {
+      // As opções podem ter sido guardadas com outro --pasta (25/11/2026: a redatora
+      // buscou com --pasta e escolheu sem): diz o comando certo em vez de só recusar
+      const outras = existsSync("public")
+        ? readdirSync("public", { withFileTypes: true })
+            .filter((d) => d.isDirectory() && existsSync(join("public", d.name, "_candidatos", `${arquivo}.json`)))
+            .map((d) => d.name)
+        : [];
+      if (outras.length)
+        throw new Error(`Item inválido: ${a}. As opções de "${arquivo}" estão em --pasta ${outras[0]}: rode npm run buscar-fotos -- --pasta ${outras[0]} ${a}`);
+      throw new Error(`Item inválido: ${a}. Não há opções guardadas de "${arquivo}": rode antes com --candidatos ${arquivo}="termo em inglês", ou escreva ${arquivo}="termo"#${soEscolha[2]}`);
+    }
+    const { termo } = JSON.parse(readFileSync(guardadas, "utf8")) as { termo: string };
+    return { arquivo, termo, escolha: Number(soEscolha[2]) };
+  }
   const m = a.match(/^([\p{L}\p{N}_-]+)=(.+?)(?:#(\d+))?$/u);
-  if (!m) throw new Error(`Item inválido: ${a} (use arquivo="termo"#n)`);
+  if (!m) throw new Error(`Item inválido: ${a} (use arquivo="termo"#n, ou arquivo#n depois do --candidatos)`);
   // Aceita acento no nome, mas grava sem ele (poços → pocos.jpg): nome com acento
   // dava problema em link, no R2 e no pacote da refação
   const arquivo = m[1].normalize("NFD").replace(/\p{M}/gu, "");
@@ -523,7 +553,7 @@ async function buscarNoOpenverse(termo: string, soFotos = true): Promise<Foto[]>
 // Antes da internet, procura no banco: o que outra equipe já escolheu (mesma
 // pintura, mesmo mapa) vem de lá, sem pedir de novo ao Commons. A imagem nova
 // que a equipe escolher (menos as do Unsplash) é guardada para as próximas.
-const usarBanco = Boolean(process.env.POSTAI_CHAVE) && !semBanco;
+const usarBanco = Boolean(process.env.POSTAI_CHAVE) && !semBanco && !paraCapa;
 const nicho = nichoPedido ?? nichoDoCanal();
 
 /** O nicho do canal (o tema ou o que divulga), do canal-postai.md, para o banco organizar */
@@ -563,12 +593,16 @@ async function buscarNoBanco(termo: string): Promise<Foto[]> {
       titulo: `${r.titulo || "sem título"} (banco, de ${r.fonte}${r.usadaPorEstaContaHaDias !== null ? `; esta conta usou há ${r.usadaPorEstaContaHaDias} dias` : ""})`,
       licenca: r.licenca,
     }))
-    // A de IA é quadrada: o vídeo recorta (o filtro de tamanho a tiraria do vídeo deitado)
-    .filter((f) => f.source === "banco-ia" || filtroDeTamanho(f));
+    // A de IA passa sem o filtro de tamanho (o vídeo recorta), mas a gerada EM PÉ
+    // (para um vídeo vertical) não entra no vídeo deitado: virava uma tira estreita
+    // com bordas desfocadas (crítica, 25/11/2026)
+    .filter((f) => (f.source === "banco-ia" ? !(deitadas && f.height > f.width) : filtroDeTamanho(f)));
 }
 
 async function buscar(termo: string): Promise<Foto[]> {
-  const doBanco = usarBanco
+  // --fonte ia pede uma imagem NOVA: não pega a do banco (23/11/2026: devolvia a do
+  // banco de outra cena em vez de gerar a do Antíoco IV)
+  const doBanco = usarBanco && fonte !== "ia"
     ? await buscarNoBanco(termo).catch((erro) => {
         console.log(`  (banco de imagens não respondeu: ${erro instanceof Error ? erro.message : String(erro)})`);
         return [] as Foto[];
@@ -635,8 +669,18 @@ async function gerarComIa(termo: string, pedidaDeProposito = fonte === "ia"): Pr
   // Pedida de propósito (--fonte ia): o termo já é a descrição da cena que a
   // pesquisadora escreveu. Reserva automática: o termo de busca é curto, então
   // vai junto o assunto do canal, para a imagem sair no clima do vídeo
-  const descricao = pedidaDeProposito || !nicho ? termo : `${termo}. A scene for a narrated documentary video about: ${nicho}`;
-  const resposta = JSON.parse(await ferramenta("gerar_imagem_com_ia", { descricao: descricao.slice(0, 500), formato: deitadas ? "deitada" : "em-pe" })) as {
+  // Termo curto demais para descrever uma cena (24/11/2026: "portrait" e "stones"
+  // voltavam do Postaí com "Descreva a cena em inglês"): leva junto o assunto do
+  // canal; sem ele, avisa aqui o que escrever, sem gastar a chamada
+  const curto = termo.trim().split(/\s+/).length < 4 || termo.trim().length < 8;
+  if (termo.trim().length < 8 && !nicho) {
+    throw new Error(`a imagem de IA precisa de uma cena descrita em inglês (o lugar, a luz, a época, o que aparece), com pelo menos 4 palavras. Veio só "${termo}". Ex.: "old stone altar on a desert hill at dawn, warm light"`);
+  }
+  const descricao = (pedidaDeProposito && !curto) || !nicho ? termo : `${termo}. A scene for a narrated documentary video about: ${nicho}`;
+  const pedido = paraCapa
+    ? { descricao: termo.slice(0, 500), uso: "capa", rosto: rostoDaCapa }
+    : { descricao: descricao.slice(0, 500), formato: deitadas ? "deitada" : "em-pe" };
+  const resposta = JSON.parse(await ferramenta("gerar_imagem_com_ia", pedido)) as {
     id: string;
     url: string;
     largura: number;
@@ -763,12 +807,32 @@ async function baixar(foto: Foto, saida: string, pequena = false) {
       : foto.width > foto.height
         ? "scale=-2:1080"
         : "scale=1080:-2";
-  const r = spawnSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", bruto, "-vf", escala, "-q:v", "3", saida], {
-    stdio: "inherit",
+  // No mesmo comando sai uma amostra pequena (no stdout) para achar borda lisa de
+  // acervo (margem cinza, branca ou preta e a faixa da legenda do museu, 26/11/2026)
+  const r = spawnSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", bruto, "-vf", escala, "-q:v", "3", saida, ...AMOSTRA_NO_STDOUT], {
+    stdio: ["ignore", "pipe", "inherit"],
+    maxBuffer: 64 * 1024 * 1024,
     shell: process.platform === "win32",
   });
+  if (r.status !== 0) {
+    rmSync(bruto, { force: true });
+    throw new Error(`Não converteu ${foto.url}`);
+  }
+  // Com borda: converte de novo do original, cortando antes de escalar (a imagem fica nítida)
+  const recorte = r.stdout?.length ? acharBordasNosPixels(new Uint8Array(r.stdout)) : null;
+  if (recorte) {
+    const cortada = spawnSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", bruto, "-vf", filtroDoRecorte(recorte) + escala, "-q:v", "3", saida], {
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
+    if (cortada.status === 0) console.log(`  (${basename(saida)}: ${descreverRecorte(recorte)})`);
+    else
+      spawnSync("npx", ["remotion", "ffmpeg", "-y", "-loglevel", "error", "-i", bruto, "-vf", escala, "-q:v", "3", saida], {
+        stdio: "inherit",
+        shell: process.platform === "win32",
+      });
+  }
   rmSync(bruto, { force: true });
-  if (r.status !== 0) throw new Error(`Não converteu ${foto.url}`);
 }
 
 const creditos: { arquivo: string; foto: Foto }[] = [];

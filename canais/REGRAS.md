@@ -11,7 +11,7 @@ O `canal-postai.md` diz o **idioma dos vídeos** (português, inglês ou espanho
 ## Quem conta a história (escolha do dono; vale para todos os estilos, 2D e 3D)
 
 O `canal-postai.md` diz **QUEM CONTA** a história:
-- **NARRADOR:** um narrador que não aparece conta a história, e os personagens **fazem a cena** enquanto ele fala. As falas do narrador vão **sem `quem`**; ponha `"voz"` no topo do roteiro com a voz do narrador que o canal diz. Em toda cena, os `estados` mostram o que o narrador está contando (ele diz "ela chorou": expressão triste e a pose de quem chora; "ele correu": no 3D, `ate` para ele andar; "ele olhou o céu": pose pensando ou explicando apontando). Personagem só fala (com `quem`) numa frase curta no momento forte, no máximo 2 vezes no vídeo (ex.: "Onde estás?"). No 2D, os personagens ficam com a boca fechada enquanto o narrador fala: as reações (pose e expressão) contam a história.
+- **NARRADOR:** um narrador que não aparece conta a história, e os personagens **fazem a cena** enquanto ele fala. As falas do narrador vão **sem `quem`**; ponha `"voz"` no topo do roteiro com a voz do narrador que o canal diz. Em toda cena, os `estados` mostram o que o narrador está contando (ele diz "ela chorou": expressão triste e a pose de quem chora; "ele correu": no 3D, `ate` para ele andar; "ele olhou o céu": pose pensando ou explicando apontando). Personagem só fala (com `quem`) numa frase curta no momento forte, no máximo 2 vezes no vídeo (ex.: "Onde estás?"). No 2D, os personagens ficam com a boca fechada enquanto o narrador fala: as reações (pose e expressão) contam a história. No 2D (Conversa), a fala do narrador tem até 20 palavras e a legenda dele sai maior; a `voz` do narrador é diferente da dos personagens.
 - **PERSONAGENS:** os próprios personagens contam e conversam: toda fala tem `quem`. No 3D, o narrador só abre ou fecha, no máximo em 1 cena.
 Sem a linha QUEM CONTA, siga o jeito do estilo: o Conversa (2D) com personagens, o Mundo 3D com narrador.
 
@@ -25,7 +25,7 @@ Sem a linha QUEM CONTA, siga o jeito do estilo: o Conversa (2D) com personagens,
 
 ## Cena
 
-- **Poses:** `normal`, `cintura`, `celular`, `cabeca`, `explicando`, `comemorando`, `pensando`.
+- **Poses:** `normal`, `cintura`, `celular`, `celular-baixo` (o celular largado na mão, virado), `cabeca`, `explicando`, `comemorando`, `pensando`.
 - **Expressões:** `neutra`, `feliz`, `radiante`, `preocupada`, `surpresa`, `brava`, `sem-graca`.
 - Em toda cena, cada personagem tem pose e expressão em `estados`, e cada um muda pelo menos uma das duas de uma cena para a outra. Com dois, quem escuta também reage. O vídeo pode ter **um personagem sozinho** (ele fica no meio da tela, falando com quem assiste) quando o dono pedir ou a história for de uma pessoa só.
 - Fala com mais de 3 segundos (umas 9 palavras ou mais): ponha também `meio` (mesmo formato de `estados`), com a pose ou a expressão que muda na metade da fala, para ninguém ficar parado. Ex.: quem fala passa de `explicando` para `celular` quando mostra o app; quem ouve passa de `surpresa` para `feliz`.
