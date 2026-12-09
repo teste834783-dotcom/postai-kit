@@ -1,12 +1,34 @@
 import React from "react";
-import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
-import { cores, fontes } from "../../nucleo/marca";
+import { AbsoluteFill, Audio, Img, Sequence, interpolate, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { cores, fontes, marca } from "../../nucleo/marca";
+import { FINAL_NA_LUZ, FPS } from "../../moldes/tempos";
 
 // "Frase na luz": cena final escura, um feixe de luz desce do alto e a frase
 // aparece grande na cor de destaque do canal, com brilho, palavra a palavra; a
 // linha menor embaixo (autor, referência, fonte); o personagem pode aparecer
-// no feixe; e o botão da chamada final do canal. Serve para qualquer estilo e
-// qualquer canal (no Conversa, o campo "final"). Dura CONVERSA.final quadros.
+// no feixe; o logo da marca (se o canal tem logo) e o botão da chamada final do
+// canal, tudo na mesma cena (09/12/2026: a receita da Bíblia pede "versículo na luz,
+// referência embaixo, logo e botão", e sem o cartão do fim o logo não aparecia).
+// Serve para qualquer estilo e qualquer canal (o campo "final"). Dura
+// quadrosDoFinal (moldes/tempos.ts).
+
+/**
+ * A voz do narrador lendo a frase na luz (o npm run narrar grava em final.narracao):
+ * entra quando o feixe já acendeu e sai suave, sem corte seco. Vai dentro da
+ * Sequence do fim, em qualquer molde (o Silhueta desenha a luz do jeito dele).
+ */
+export const VozDoFinal: React.FC<{ narracao?: { audio: string; duracaoSeg: number } }> = ({ narracao }) => {
+  if (!narracao) return null;
+  const fim = Math.ceil(narracao.duracaoSeg * FPS);
+  return (
+    <Sequence from={FINAL_NA_LUZ.antesDaVoz} layout="none" name="Voz da frase">
+      <Audio
+        src={staticFile(narracao.audio)}
+        volume={(f) => interpolate(f, [0, 2, fim - 4, fim], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}
+      />
+    </Sequence>
+  );
+};
 
 export const FraseNaLuz: React.FC<{ frase: string; linha?: string; botao?: string; figura?: React.ReactNode; cor?: string }> = ({
   frase: versiculo,
@@ -86,6 +108,22 @@ export const FraseNaLuz: React.FC<{ frase: string; linha?: string; botao?: strin
         )}
         {figura && (
           <div style={{ opacity: interpolate(frame, [2, 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }), marginTop: 10 }}>{figura}</div>
+        )}
+        {marca.logo && (
+          <Img
+            src={marca.logo}
+            style={{
+              width: 130,
+              height: 130,
+              borderRadius: "50%",
+              objectFit: "cover",
+              background: "#FFFFFF",
+              border: `5px solid ${DOURADO}`,
+              boxShadow: `0 0 34px ${cor}66`,
+              opacity: interpolate(frame, [INICIO + 6 + palavras.length * PASSO, INICIO + 18 + palavras.length * PASSO], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
+              scale: String(0.85 + 0.15 * spring({ frame: frame - INICIO - 6 - palavras.length * PASSO, fps, config: { damping: 14 } })),
+            }}
+          />
         )}
         {botao && (
           <div

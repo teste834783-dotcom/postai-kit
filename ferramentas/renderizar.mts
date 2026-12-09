@@ -24,7 +24,7 @@ import { basename, join } from "node:path";
 import { arquivosDaPeca, comCreditos, fontesDosArquivos, linhaDeCreditos } from "./creditos-das-imagens.ts";
 import { duracaoDoMolde, FPS, iniciosDasCenas, MOLDES_3D, MOLDES_DE_VIDEO, QUADROS_DA_IMAGEM, quadrosDaPrevia } from "../src/moldes/tempos.ts";
 import { escolherFimDo3D, proximoEpisodio } from "../src/moldes/mundo3d/fim.ts";
-import { avisoDeDuracao, minutosDoCanal } from "./duracao-do-canal.ts";
+import { avisoDeDuracao, corteDaDuracao, minutosDoCanal } from "./duracao-do-canal.ts";
 import { fonte3dDesatualizada, prepararFonte3d } from "./fonte-3d.mts";
 import { quadrosQuebrados } from "./quadros-quebrados.mts";
 import { tirarImagens, type Imagem } from "./varias-imagens.mts";
@@ -115,6 +115,10 @@ if ((molde === "Narrado" || molde === "Documentario" || molde === "CorteVertical
   console.error(`Falta a voz de alguma cena. Rode antes: npm run narrar -- ${caminho}`);
   process.exit(1);
 }
+// A frase na luz sem a voz do narrador (o narrar lê a frase desde 08/12/2026): o vídeo
+// sai, mas acaba em silêncio. Só avisa: um vídeo narrado antes disso não para aqui.
+if (props.final && !props.final.narracao && !previa && ((props.cenas ?? []) as Array<{ narracao?: unknown }>).every((c) => c.narracao))
+  console.log(`Aviso: a frase do fim está sem voz (o vídeo acaba em silêncio na luz). Para o narrador ler a frase: npm run narrar -- ${caminho} (só narra o que falta) e renderize de novo.`);
 
 // 3D: molde do kit ou um molde seu que use os componentes de src/componentes/3d
 const meu = join("src", "moldes", "meus", `${molde}.tsx`);
@@ -154,7 +158,9 @@ const detalhes = args.includes("--detalhes");
 const naNuvem = Boolean(process.env.KIT_NAVEGADOR);
 let navegadorDoRemotion = naNuvem && !args.includes("--navegador-da-maquina");
 // Só para teste do render em blocos: a próxima chamada finge que o navegador fechou
+// (no começo, sem fazer nada; ou no fim, depois de fazer o bloco inteiro)
 let fingirNavegadorFechado = false;
+let fingirFechouNoFim = false;
 function rodarRemotion(comando: string[]): SpawnSyncReturns<string> {
   if (fingirNavegadorFechado) {
     fingirNavegadorFechado = false;
@@ -167,13 +173,18 @@ function rodarRemotion(comando: string[]): SpawnSyncReturns<string> {
     delete env.KIT_NAVEGADOR;
     extra.push("--ignore-certificate-errors");
   }
-  return spawnSync("npx", ["remotion", ...comando, ...gl, ...extra, `--props=${arquivoDeProps}`], {
+  const r = spawnSync("npx", ["remotion", ...comando, ...gl, ...extra, `--props=${arquivoDeProps}`], {
     stdio: detalhes ? "inherit" : "pipe",
     encoding: "utf8",
     maxBuffer: 512 * 1024 * 1024,
     shell: process.platform === "win32",
     env,
   });
+  if (fingirFechouNoFim) {
+    fingirFechouNoFim = false;
+    return { ...r, status: 1, stderr: `${r.stderr ?? ""}\nProtocolError: Protocol error (Target.closeTarget): Target closed (falha de teste, KIT_TESTE_FECHA_NO_FIM)` };
+  }
+  return r;
 }
 
 /**
@@ -182,6 +193,12 @@ function rodarRemotion(comando: string[]): SpawnSyncReturns<string> {
  * tenta de novo com metade das abas (e de novo, até 1 aba) antes de desistir.
  */
 const navegadorFechou = (saida: string) => /Target closed|Target\.closeTarget|No target with given id/i.test(saida);
+/**
+ * O bloco do vídeo longo com os quadros e o som inteiros: o navegador pode fechar só
+ * na hora de sair, com o trabalho pronto (o "Target.closeTarget" é o pedido de fechar
+ * a aba). Antes o kit jogava o bloco fora e fazia de novo, com menos abas, à toa.
+ */
+let blocoInteiro: (() => boolean) | null = null;
 function renderComReserva(abas: number, ...comando: string[]) {
   // Se o navegador fechar de novo, continua baixando as abas (metade a cada vez,
   // até 1) antes de desistir: com metade só, a memória ainda podia não bastar.
@@ -204,6 +221,10 @@ function renderComReserva(abas: number, ...comando: string[]) {
     }
     if (r.status === 0) return atual;
     const saida = `${r.stdout ?? ""}\n${r.stderr ?? ""}`;
+    if (navegadorFechou(saida) && blocoInteiro?.()) {
+      console.log("O navegador fechou só no fim, com o bloco inteiro (quadros e som conferidos): segue sem refazer.");
+      return atual;
+    }
     if (atual > 1 && navegadorFechou(saida)) {
       const menos = Math.max(1, Math.floor(atual / 2));
       console.log(`O navegador do render fechou no meio (memória?). Tentando de novo com ${menos} abas em vez de ${atual}.`);
@@ -228,7 +249,9 @@ function remotion(...comando: string[]) {
     const comZod = saida.some((linha) => /ZodError|Zod/.test(linha));
     console.error(saida.slice(comZod ? -40 : -15).join("\n"));
     // O campo errado do JSON (src/Root.tsx) fica perto do fim: a Saúde do kit guarda só o fim
-    const campo = saida.find((linha) => linha.includes("Conteúdo inválido no molde"));
+    // A última linha com a mensagem de verdade: o Remotion também mostra a linha do código
+    // (`48 │ throw new Error(...)`), que tem o mesmo texto e era a que vinha para cá
+    const campo = saida.filter((linha) => linha.includes("Conteúdo inválido no molde") && !/throw new Error|\$\{/.test(linha)).pop();
     if (campo) console.error(`\n${campo.trim().replace(/^Error\s+Error:\s*/, "")}`);
     console.error(`\nFalhou: npx remotion ${comando.join(" ")}`);
     process.exit(resultado.status ?? 1);
@@ -332,7 +355,9 @@ function avisarDuracao() {
   if (!minutos) return;
   const cenas = (props.cenas ?? []) as Array<{ fala?: string; narracao?: { duracaoSeg?: number } }>;
   const falas = cenas.reduce((soma, c) => soma + Number(c.narracao?.duracaoSeg ?? 0), 0);
-  const aviso = avisoDeDuracao(duracaoDoMolde(molde, props) / FPS, falas, minutos);
+  const video = duracaoDoMolde(molde, props) / FPS;
+  const palavras = cenas.reduce((soma, c) => soma + (c.fala ?? "").split(/\s+/).filter(Boolean).length, 0);
+  const aviso = corteDaDuracao({ segundosDoVideo: video, segundosDeFala: falas, palavras, cenas: cenas.length, minutos }) ?? avisoDeDuracao(video, falas, minutos);
   if (aviso) console.log(`AVISO  ${aviso}`);
 }
 
@@ -454,11 +479,13 @@ function colarVinheta(video: string, { largura, altura }: { largura: number; alt
  * Vale para o Documentario e para todo vídeo de mais de 3 min; --inteiro faz
  * do jeito antigo, de uma vez. --bloco=N (ou KIT_BLOCO_SEG) muda o tamanho do
  * bloco em segundos. Teste: KIT_TESTE_FALHA_BLOCO=2,5 finge que o navegador
- * fechou na primeira tentativa desses blocos.
+ * fechou na primeira tentativa desses blocos; KIT_TESTE_FECHA_NO_FIM=2 faz o bloco e
+ * finge que o navegador fechou na saída (o bloco inteiro segue sem refazer).
  */
 const BLOCO_SEG = Math.max(1, Number(args.find((arg) => arg.startsWith("--bloco="))?.split("=")[1] ?? process.env.KIT_BLOCO_SEG) || 90);
 const AMOSTRAS_POR_SEG = 48000;
 const blocosDeTeste = new Set((process.env.KIT_TESTE_FALHA_BLOCO ?? "").split(",").map(Number).filter(Boolean));
+const blocosQueFechamNoFim = new Set((process.env.KIT_TESTE_FECHA_NO_FIM ?? "").split(",").map(Number).filter(Boolean));
 
 function ff(programa: "ffmpeg" | "ffprobe", ...argumentos: string[]) {
   return spawnSync("npx", ["remotion", programa, "-v", "error", ...argumentos], {
@@ -517,12 +544,15 @@ function renderizarBlocos(blocos: Bloco[], abas: number, qualidade: string[]): n
     rmSync(parcialV, { force: true });
     rmSync(parcialA, { force: true });
     if (blocosDeTeste.delete(bloco.numero)) fingirNavegadorFechado = true;
+    if (blocosQueFechamNoFim.delete(bloco.numero)) fingirFechouNoFim = true;
+    blocoInteiro = () => blocoPronto({ ...bloco, video: parcialV, som: parcialA });
     // Se um bloco precisou de menos abas, os seguintes já começam com menos
     atual = renderComReserva(
       atual,
       "render", molde, parcialV, "--codec=h264", ...deVideo,
       `--frames=${bloco.de}-${bloco.ate}`, `--separate-audio-to=${parcialA}`, "--enforce-audio-track",
     );
+    blocoInteiro = null;
     renameSync(parcialV, bloco.video);
     renameSync(parcialA, bloco.som);
     if (!blocoPronto(bloco)) {
@@ -693,7 +723,13 @@ if (molde === "Carrossel") {
   else if (molde === "Mundo3D") {
     const cenaDaCapa = Math.min(Math.max(1, capa?.cena ?? 1), props.cenas.length) - 1;
     const quadro = iniciosDasCenas("Mundo3D", props)[cenaDaCapa] + 45;
-    imagem("Mundo3D", { ...props, capa: capa ?? {}, semLegenda: true }, destinoDaCapa, quadro);
+    // Na capa, a câmera parada no enquadre de base; o close, o detalhe e o ombro viram plano médio
+    // (o corpo inteiro embaixo do título): a capa de close cortava o personagem e agigantava a
+    // barba (crítica de 07/12/2026)
+    const cenas = props.cenas.map((c: { plano?: string; camera?: object }, i: number) =>
+      i === cenaDaCapa ? { ...c, ...(["close", "detalhe", "ombro"].includes(c.plano ?? "") ? { plano: "medio" } : {}), camera: { ...c.camera, movimento: "parada", cortar: false } } : c,
+    );
+    imagem("Mundo3D", { ...props, cenas, capa: capa ?? {}, semLegenda: true }, destinoDaCapa, quadro);
   }
   else if (molde === "Documentario") {
     imagem("CapaDoDocumentario", { ...(capa ?? capaPadrao()), ...(props.estilo ? { estilo: props.estilo } : {}) }, destinoDaCapa);

@@ -6,8 +6,10 @@ import * as THREE from "three";
 import { z } from "zod";
 import { SONS, Som, type TipoSom } from "../componentes/audio/Som";
 import { BalaoDeChamada } from "../componentes/cenas/ChamadaAnimada";
-import { FraseNaLuz } from "../componentes/cenas/FraseNaLuz";
-import type { Momento, Pose, Visual } from "../componentes/personagens/Boneco";
+import { FraseNaLuz, VozDoFinal } from "../componentes/cenas/FraseNaLuz";
+import type { Visual } from "../componentes/personagens/Boneco";
+import { EXPRESSOES, expressaoSchema } from "../componentes/personagens/expressoes";
+import type { Momento2D, Pose2D } from "../componentes/personagens/movimento";
 import { Palito } from "../componentes/personagens/Palito";
 import { paginar } from "../componentes/texto/paginar";
 import {
@@ -31,7 +33,9 @@ import { caminhoLivre, poseDaTomadaPronta, rostoDaTomada } from "./mundo3d/filma
 import { ACOES, batidaDaFala, curva, giroCurto, GRAUS, misturar, passo, posicaoNoQuadro, posturaDaAcao, posturaNoQuadro, poseDoPalito, POSTURAS, viver } from "./mundo3d/animacao";
 import { donoNoQuadro, numeroSuave } from "./mundo3d/atuacao";
 import { ObjetoDeCena, OBJETOS } from "./mundo3d/objetos";
-import { ehObjetoDeMao, ObjetoNaMao3D } from "./mundo3d/objetos";
+import { ehObjetoDeMao, ObjetoNaMao3D, type TipoDeObjeto } from "./mundo3d/objetos";
+import { medidasDoObjeto, objetoDePecasSchema, type ObjetoDePecas } from "./mundo3d/pecas";
+import { ObjetoDePecas3D } from "./mundo3d/ObjetoDePecas3D";
 import { TestaContexto, testaAgora, TIPOS_DE_TESTA } from "../componentes/personagens/MarcaNaTesta";
 import { ObjetoNaMaoContexto, type TipoDeApoio } from "../componentes/objetos/ObjetosDeApoio";
 
@@ -45,10 +49,11 @@ import { CamadaDosRotulos, rotulosSchema, type Placa } from "../componentes/rotu
 import { estiloDaPlaca, estiloDoLetreiro, LetreiroDoFim3D, Placa3D } from "./mundo3d/placa";
 import { cameraDoFim, escolherFimDo3D, filaDoFim, FINS_DO_3D, GESTOS_DA_GRUA, GESTOS_DA_PLACA, GESTOS_DA_POSE, longeDosTrechos, placaDoFim, trechosDoFim, type FimDo3D } from "./mundo3d/fim";
 import { TextoDoFim3D } from "./mundo3d/FimDoVideo";
+import { FeixeDoCeu } from "./mundo3d/luz";
 import { cores, fontes, marca } from "../nucleo/marca";
 import { ESTRADA } from "./mundo3d/estrada";
 import { marcarDestaque } from "../componentes/texto/destaque";
-import { duracaoDoMolde, FPS, MUNDO3D } from "./tempos";
+import { duracaoDoMolde, FPS, MUNDO3D, quadrosDoFinal } from "./tempos";
 
 // PROTÓTIPO (18/11/2026, branch prototipo-mundo3d): personagens de palito
 // dentro de um mundo 3D low-poly, com planos de câmera de cinema, multidão e
@@ -56,11 +61,10 @@ import { duracaoDoMolde, FPS, MUNDO3D } from "./tempos";
 // fala, cada um com a sua); os passos, o rangido e o estalo, do npm run sons:mundo.
 
 const POSES = ["normal", "cintura", "celular", "celular-baixo", "cabeca", "explicando", "comemorando", "pensando", "sentado", "apontando", "caido", "abraco"] as const;
-const EXPRESSOES = ["neutra", "feliz", "radiante", "preocupada", "surpresa", "brava", "sem-graca", "medo", "aliviada"] as const;
 const CHAPEUS = ["coroa", "capacete", "faixa"] as const;
 const estadoSchema = z.object({
   pose: z.enum(POSES).describe('"apontando": o braço esticado para a frente; "caido": tomba e fica deitado no chão'),
-  expressao: z.enum(EXPRESSOES),
+  expressao: expressaoSchema,
   ate: z
     .tuple([z.number(), z.number()])
     .optional()
@@ -118,8 +122,8 @@ const acaoSchema = z.object({
   acao: z.enum(ACOES),
   ate: z.tuple([z.number(), z.number()]).optional().describe("andar/correr: [x, z] para onde vai"),
   para: z.string().optional().describe('Id de quem recebe (entregar), de quem abraça (abracar), para onde olha ou vira ("costas", "frente", "cima", "baixo" ou um id)'),
-  expressao: z.enum(EXPRESSOES).optional(),
-  objeto: z.enum(OBJETOS).optional().describe("entregar: o objeto que passa de mão (sem isso, o que está na mão)"),
+  expressao: expressaoSchema.optional(),
+  objeto: z.string().min(1).optional().describe("entregar: o objeto que passa de mão (sem isso, o que está na mão); um do kit ou um id de objetosProprios"),
 });
 
 export const mundo3dSchema = z.object({
@@ -152,7 +156,7 @@ export const mundo3dSchema = z.object({
         fala: z.string().describe("O que o narrador (ou quem fala) diz nesta cena"),
         quem: z.string().optional().describe("Id de quem fala (a boca mexe); sem isso, é o narrador"),
         plano: z.enum(PLANOS),
-        foco: z.string().describe('Id de um personagem, "multidao" ou "ponte"'),
+        foco: z.string().describe('Id de um personagem, "multidao", "ponte" ou o tipo de um objeto no chão (com onde ou perto): a câmera mostra o objeto inteiro'),
         destaque: z.array(z.string()).default([]).describe("Palavras que saem em amarelo na legenda"),
         estados: z.record(z.string(), estadoSchema).optional(),
         multidao: estadoSchema.optional(),
@@ -162,7 +166,7 @@ export const mundo3dSchema = z.object({
               em: z.number().min(0).describe("Segundos desde o começo da cena"),
               quem: z.string().describe('Id do personagem ou "multidao"'),
               pose: z.enum(POSES),
-              expressao: z.enum(EXPRESSOES),
+              expressao: expressaoSchema,
             }),
           )
           .optional()
@@ -240,7 +244,10 @@ export const mundo3dSchema = z.object({
   objetos: z
     .array(
       z.object({
-        tipo: z.enum(OBJETOS),
+        tipo: z
+          .string()
+          .min(1)
+          .describe(`Um do kit (${OBJETOS.join(", ")}) ou o id de um objeto de objetosProprios (o npm run objetos traz da biblioteca do Postaí)`),
         onde: z.tuple([z.number(), z.number()]).optional().describe("[x, z] no chão do mundo"),
         perto: z.string().optional().describe("Id do personagem: o objeto fica ao lado dele (segue quando ele anda)"),
         lado: z.enum(["esquerda", "direita"]).default("direita"),
@@ -249,13 +256,18 @@ export const mundo3dSchema = z.object({
         naMao: z
           .boolean()
           .optional()
-          .describe("Com perto: na mão de quem está perto (caixinha-de-alianca, buque, bolo, presente, terno-no-cabide, cajado, jarro, cesto-de-frutos, feixe-de-trigo)"),
+          .describe("Com perto: na mão de quem está perto (caixinha-de-alianca, buque, bolo, presente, terno-no-cabide, cajado, jarro, cesto-de-frutos, feixe-de-trigo, ou um objeto próprio com naMao)"),
       }),
     )
     .optional()
     .describe(
-      "Objetos e animais da história: ovelha, cordeiro, altar, altar-com-fogo, fogueira, cesto-de-frutos, feixe-de-trigo, cajado, serpente, jarro, arvore-com-frutos, pedra-grande, caixinha-de-alianca, buque, bolo, presente, terno-no-cabide",
+      "Objetos e animais da história: os do kit (ovelha, cordeiro, altar, altar-com-fogo, fogueira, cesto-de-frutos, feixe-de-trigo, cajado, serpente, jarro, arvore-com-frutos, pedra-grande, caixinha-de-alianca, buque, bolo, presente, terno-no-cabide) ou os de objetosProprios",
     ),
+  objetosProprios: z
+    .array(objetoDePecasSchema)
+    .max(16)
+    .optional()
+    .describe("Os objetos feitos de peças que o vídeo usa e o kit não tem (camelo, arca, torre...): a modeladora cria e o npm run objetos traz da biblioteca. Não escreva à mão"),
   qr: z
     .object({
       texto: z.string().max(300).optional().describe("O endereço (sem ele: o site da marca, do marca.json)"),
@@ -268,6 +280,7 @@ export const mundo3dSchema = z.object({
       frase: z.string().max(180).describe("A frase grande (versículo, citação, lição)"),
       linha: z.string().max(60).optional().describe("A linha menor embaixo: a referência, o autor"),
       botao: z.string().max(30).optional(),
+      narracao: narracaoSchema.optional().describe("A voz do narrador lendo a frase (preenchido pelo npm run narrar)"),
     })
     .optional()
     .describe("Frase na luz: cena final escura com feixe de luz e a frase (versículo com a referência), antes do fim da marca"),
@@ -405,29 +418,6 @@ const Legenda: React.FC<{ paginas: PaginaDaLegenda[]; destaque: string[]; close?
   );
 };
 
-/** O feixe de luz do céu sobre quem está no foco (Deus falando, um milagre) */
-const LuzDoCeu: React.FC<{ x: number; y: number; desde: number }> = ({ x, y, desde }) => {
-  const entra = Math.min(1, Math.max(0, desde / 14));
-  const brilho = 0.85 + Math.sin(desde / 9) * 0.15;
-  const chao = Math.min(1920, Math.max(700, y + 120));
-  return (
-    <svg viewBox="0 0 1080 1920" width={1080} height={1920} style={{ position: "absolute", inset: 0, opacity: entra * brilho, mixBlendMode: "screen" }}>
-      <defs>
-        <linearGradient id="luz-do-ceu" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FFF6CF" stopOpacity={0.85} />
-          <stop offset="1" stopColor="#FFE58A" stopOpacity={0.12} />
-        </linearGradient>
-        <radialGradient id="luz-no-chao">
-          <stop offset="0" stopColor="#FFF3B0" stopOpacity={0.7} />
-          <stop offset="1" stopColor="#FFF3B0" stopOpacity={0} />
-        </radialGradient>
-      </defs>
-      <polygon points={`${x - 90},0 ${x + 90},0 ${x + 300},${chao} ${x - 300},${chao}`} fill="url(#luz-do-ceu)" />
-      <ellipse cx={x} cy={chao - 40} rx={320} ry={110} fill="url(#luz-no-chao)" />
-    </svg>
-  );
-};
-
 /**
  * O título do começo e, embaixo dele na mesma coluna, o balão do CTA inicial: o balão
  * fica sempre logo depois da última linha (26/11/2026: a altura era estimada pelas
@@ -512,13 +502,14 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
         personagens: props.personagens,
         multidao,
         objetos: props.objetos ?? [],
+        tamanhos: Object.fromEntries((props.objetosProprios ?? []).map((o) => [o.id, medidasDoObjeto(o as ObjetoDePecas)])),
         ambiente: props.cenario.ambiente,
         semente,
         linha,
         largura: width,
         altura: height,
       }),
-    [props.personagens, multidao, props.objetos, props.cenario.ambiente, semente, linha, width, height],
+    [props.personagens, multidao, props.objetos, props.objetosProprios, props.cenario.ambiente, semente, linha, width, height],
   );
   const { atuacao, lugares, presentes, presentesNoQuadro, ondeNoChao, rumoDe, meioDoGrupo, sozinho, palco, tomadas } = plano;
 
@@ -653,6 +644,9 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
 
   // Os objetos: no chão (num lugar fixo ou ao lado de alguém) ou na mão (e passam de mão)
   const objetos = props.objetos ?? [];
+  // Os objetos feitos de peças pela equipe (09/12/2026): o tipo é o id de um deles
+  const proprios = new Map((props.objetosProprios ?? []).map((o) => [o.id, o as ObjetoDePecas]));
+  const cabeNaMao = (tipo: string) => (proprios.has(tipo) ? Boolean(proprios.get(tipo)?.naMao) : ehObjetoDeMao(tipo as TipoDeObjeto));
   const visivelDe = (o: (typeof objetos)[number]) => {
     // Sem buraco: aparece da primeira à última cena da lista (o objeto não some e volta)
     if (!o.cenas?.length) return { de: 0, ate: Infinity };
@@ -661,7 +655,7 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
     return { de: linha[primeira]?.inicio ?? 0, ate: linha[ultima]?.fim ?? Infinity };
   };
   // No palito, só os objetos de festa (que ele sabe desenhar) vão na mão; os outros ficam ao lado
-  const vaiNaMao = (o: (typeof objetos)[number]) => Boolean(o.naMao && o.perto && ehObjetoDeMao(o.tipo) && ids.includes(o.perto) && (pecas || APOIO_2D[o.tipo]));
+  const vaiNaMao = (o: (typeof objetos)[number]) => Boolean(o.naMao && o.perto && cabeNaMao(o.tipo) && ids.includes(o.perto) && (pecas || APOIO_2D[o.tipo]));
   const objetosDaCena = objetos
     .map((o, i) => ({ o, i }))
     .filter(({ o }) => !vaiNaMao(o) && frame >= visivelDe(o).de && frame < visivelDe(o).ate)
@@ -743,8 +737,12 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
     const obj = objetoNaMao(id);
     const ocupado = POSES_COM_AS_DUAS_MAOS.has(daCapa?.pose ?? chave.nome) ? Math.min(1, chave.desde / 8) : POSES_COM_AS_DUAS_MAOS.has(chave.anterior ?? "") ? Math.max(0, 1 - chave.desde / 8) : 0;
     const naMao =
-      obj && ehObjetoDeMao(obj.tipo)
-        ? { objeto: <ObjetoNaMao3D tipo={obj.tipo} />, escala: obj.escala * (1 - ocupado), lado: (celular ? -1 : 1) as 1 | -1 }
+      obj && cabeNaMao(obj.tipo)
+        ? {
+            objeto: proprios.has(obj.tipo) ? <ObjetoProprioNaMao objeto={proprios.get(obj.tipo)!} /> : <ObjetoNaMao3D tipo={obj.tipo as TipoDeObjeto} />,
+            escala: obj.escala * (1 - ocupado),
+            lado: (celular ? -1 : 1) as 1 | -1,
+          }
         : null;
     const pulo = !naCapa && chave.trocouExpressao && chave.desde < 10 ? Math.sin((chave.desde / 10) * Math.PI) * 0.035 : 0;
     // O fim: de pé, de frente para a câmera, fazendo o gesto (com um pulinho na pose final)
@@ -817,20 +815,21 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
         .filter((q2) => q2.a.naFrente && q2.alturaPx > 8 && q2.alturaPx < height * 3)
         .sort((m, n) => n.dist - m.dist);
   /** As poses do palito (as de sempre): a ação 3D vira a pose 2D mais parecida */
-  const momentosDoPalito = (id: string): Momento[] => {
+  const momentosDoPalito = (id: string): Momento2D[] => {
     const daCapa = naCapa ? props.capa?.estados?.[id] : undefined;
-    if (daCapa) return [{ em: 0, pose: (poseDoPalito(daCapa.pose) ?? "normal") as Pose, expressao: daCapa.expressao }];
+    if (daCapa) return [{ em: 0, pose: poseDoPalito(daCapa.pose) ?? "normal", expressao: daCapa.expressao }];
     const chaves = trilhas[id]?.chaves ?? [];
-    // Sentado ou caído que olha para cima ou mexe os braços continua sentado ou caído (o palito só tem uma pose por vez)
-    const poseDaChave = (c: (typeof chaves)[number]): Pose => (c.postura.deitado > 0.5 ? "caido" : c.postura.sentado > 0.5 ? "sentado" : ((poseDoPalito(c.nome) ?? "normal") as Pose));
+    // Sentado ou caído que olha para cima ou mexe os braços continua sentado ou caído (o palito só tem uma pose por vez).
+    // Sentado é de mãos no colo ("sentado-livre"): o "sentado" do Conversa é com o celular na mão
+    const poseDaChave = (c: (typeof chaves)[number]): Pose2D => (c.postura.deitado > 0.5 ? "caido" : c.postura.sentado > 0.5 ? "sentado-livre" : (poseDoPalito(c.nome) ?? "normal"));
     const lista = chaves.map((c) => ({ em: c.quadro, pose: poseDaChave(c), expressao: c.expressao }));
     // O fim: de pé, no gesto do fim (o palito só tem as poses de sempre)
     const gestoDoFim = doFim?.gestoDe[id];
     if (gestoDoFim)
       return [
-        ...(lista.length ? lista.filter((m) => m.em < inicioDoFim) : [{ em: 0, pose: "normal" as Pose, expressao: "neutra" as const }]),
-        { em: inicioDoFim, pose: "normal" as Pose, expressao: "feliz" as const },
-        { em: inicioDoFim + gestoDoFim.atraso, pose: (poseDoPalito(gestoDoFim.gesto) ?? "comemorando") as Pose, expressao: "radiante" as const },
+        ...(lista.length ? lista.filter((m) => m.em < inicioDoFim) : [{ em: 0, pose: "normal" as Pose2D, expressao: "neutra" as const }]),
+        { em: inicioDoFim, pose: "normal" as Pose2D, expressao: "feliz" as const },
+        { em: inicioDoFim + gestoDoFim.atraso, pose: poseDoPalito(gestoDoFim.gesto) ?? "comemorando", expressao: "radiante" as const },
       ];
     return lista.length ? lista : [{ em: 0, pose: "normal", expressao: "neutra" }];
   };
@@ -875,8 +874,15 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
     cabecas[p.id] = naTelaAgora.naFrente ? { x: naTelaAgora.x, y: naTelaAgora.y } : null;
   }
 
-  // A luz do céu: um feixe dourado que desce sobre o foco
-  const focoNaTela = cena.luz ? projetar(camera, grupoAgora ? [grupoAgora[0], grupoAgora[1] - 1.3, grupoAgora[2]] : pontoNoChao(tomada.foco, frame), width, height) : null;
+  // A luz do céu: um feixe dourado que desce sobre o foco, dentro do mundo e logo atrás dele, para
+  // não lavar o rosto (mundo3d/luz.tsx). Entra em 14 quadros, pulsa de leve e sai nos últimos 12
+  // da cena (se a seguinte não tiver luz)
+  const luzNoChao: Ponto | null = cena.luz ? (grupoAgora ? [grupoAgora[0], grupoAgora[1] - 1.3, grupoAgora[2]] : pontoNoChao(tomada.foco, frame)) : null;
+  const desdeALuz = frame - agora.inicio;
+  const forcaDaLuz =
+    Math.min(1, Math.max(0, desdeALuz / 14)) *
+    (linha[indiceDaCena + 1]?.cena.luz ? 1 : Math.min(1, Math.max(0, (agora.fim - frame) / 12))) *
+    (0.9 + Math.sin(desdeALuz / 9) * 0.1);
 
   return (
     <AbsoluteFill style={{ backgroundColor: "#9ED2F6" }}>
@@ -907,6 +913,7 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
           semGrama={semGrama}
           figurantes={props.cenario.figurantes ?? COM_RUA.includes(ambiente)}
         />
+        {luzNoChao && forcaDaLuz > 0 && <FeixeDoCeu camera={camera} chao={luzNoChao} forca={forcaDaLuz} largura={width} altura={height} />}
         {/* A vida da rua: gente passando no fundo, o veículo e o gato (bonecos de peças) */}
         {pecas && (props.cenario.figurantes ?? COM_RUA.includes(ambiente)) && <Figurantes ambiente={ambiente} semente={semente % 1000} rio={temRio} livre={livre} comMultidao={lugares.length > 0} />}
         {/* O letreiro do fim "placa": brota do chão atrás do elenco */}
@@ -929,9 +936,12 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
         {(placasPorCena[indiceDaCena] ?? []).map((p) => (
           <Placa3D key={p.chave} placa={p.placa} estilo={p.estilo} posicao={p.posicao} giro={p.giro} />
         ))}
-        {objetosDaCena.map((o) => (
-          <ObjetoDeCena key={o.chave} tipo={o.tipo} posicao={o.posicao} escala={o.escala} giro={o.lado === "esquerda" ? Math.PI : 0} />
-        ))}
+        {objetosDaCena.map((o) => {
+          const proprio = proprios.get(o.tipo);
+          if (proprio) return <ObjetoDePecas3D key={o.chave} objeto={proprio} posicao={o.posicao} escala={o.escala} giro={o.lado === "esquerda" ? Math.PI : 0} />;
+          if (!(OBJETOS as readonly string[]).includes(o.tipo)) return null;
+          return <ObjetoDeCena key={o.chave} tipo={o.tipo as TipoDeObjeto} posicao={o.posicao} escala={o.escala} giro={o.lado === "esquerda" ? Math.PI : 0} />;
+        })}
         {/* Bonecos de peças: todos em 3D, o elenco com as cores dele; a multidão e os figurantes, variados */}
         {pecas &&
           props.personagens.map((p, n) => {
@@ -1031,7 +1041,6 @@ const CenaDoMundo3D: React.FC<Mundo3DProps & { fim: FimDo3D | null; inicioDoFim:
       })}
       {/* A troca de lugar passa por um escurecer rápido (nunca um corte seco de mundo) */}
       {escuro > 0 && <AbsoluteFill style={{ backgroundColor: "#0B0910", opacity: Math.min(1, escuro * 1.15) }} />}
-      {focoNaTela && <LuzDoCeu x={focoNaTela.x} y={focoNaTela.y} desde={frame - agora.inicio} />}
       {/* Ilustração da fala (27/11/2026): número, conta, gráfico, ícone etc. na palavra dita, por cima do mundo */}
       {!props.semLegenda &&
         frame < fimDasCenas &&
@@ -1091,24 +1100,44 @@ export function fimDoMundo3D(props: Pick<Mundo3DProps, "fimDoVideo3d" | "titulo"
   return fim === "pose" && !naUltima.length ? "grua" : fim;
 }
 
+/** Um objeto feito de peças na mão: a base dele na mão, do tamanho de verdade (até ~60 cm) */
+const ObjetoProprioNaMao: React.FC<{ objeto: ObjetoDePecas }> = ({ objeto }) => {
+  const m = medidasDoObjeto(objeto);
+  const maior = Math.max(m.largura, m.altura, m.fundo);
+  const escala = maior > 0.6 ? 0.6 / maior : 1;
+  return (
+    <group scale={escala} position={[0, -m.altura * escala * 0.35, 0]}>
+      <ObjetoDePecas3D objeto={objeto} posicao={[-m.centro[0], -m.chao, -m.centro[2]]} semSombra />
+    </group>
+  );
+};
+
 export const Mundo3D: React.FC<Mundo3DProps> = (props) => {
   const frame = useCurrentFrame();
   const linha = useMemo(() => linhaDoTempo(props.cenas), [props.cenas]);
   const fimDasCenas = linha[linha.length - 1].fim;
-  const inicioDoFim = fimDasCenas + (props.final ? MUNDO3D.final : 0);
+  // A frase na luz (se tiver) vem antes do fim da marca; com a voz lendo a frase, dura o tempo dela
+  const quadrosDaLuz = quadrosDoFinal(props.final);
+  const inicioDoFim = fimDasCenas + quadrosDaLuz;
   const fim = fimDoMundo3D(props);
   // Cinema: o último plano congela, desfoca de leve e chega um pouco mais perto
   const congelar = fim === "cinema" && frame >= inicioDoFim;
   const t = interpolate(frame - inicioDoFim, [0, 30], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   const aproxima = interpolate(frame - inicioDoFim, [0, MUNDO3D.cartao], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const qr = props.qr && textoDoQr(props.qr.texto) ? { texto: textoDoQr(props.qr.texto), legenda: props.qr.legenda } : null;
+  // A frase na luz tem fundo escuro e cobre a tela inteira: no vídeo que acaba nela (sem o fim
+  // da marca depois), o mundo 3D não é desenhado por baixo (08/12/2026: cada quadro 3D custa
+  // caro no render, e com a voz lendo a frase o fim ficou mais longo)
+  const soALuz = Boolean(props.final) && !(fim && props.ctaFinal) && frame >= fimDasCenas;
   return (
     <AbsoluteFill style={{ backgroundColor: "#0B0910" }}>
-      <AbsoluteFill style={congelar ? { filter: `blur(${(5 * t).toFixed(2)}px) saturate(${1 - 0.3 * t})`, transform: `scale(${1.02 + 0.05 * aproxima})` } : undefined}>
-        <Freeze frame={Math.max(0, fimDasCenas - 1)} active={congelar}>
-          <CenaDoMundo3D {...props} fim={fim} inicioDoFim={inicioDoFim} />
-        </Freeze>
-      </AbsoluteFill>
+      {!soALuz && (
+        <AbsoluteFill style={congelar ? { filter: `blur(${(5 * t).toFixed(2)}px) saturate(${1 - 0.3 * t})`, transform: `scale(${1.02 + 0.05 * aproxima})` } : undefined}>
+          <Freeze frame={Math.max(0, fimDasCenas - 1)} active={congelar}>
+            <CenaDoMundo3D {...props} fim={fim} inicioDoFim={inicioDoFim} />
+          </Freeze>
+        </AbsoluteFill>
+      )}
       {/* A voz de cada cena, a música baixinho e os sons do mundo */}
       {linha.map((t2, i) => (
         <Sequence key={i} from={t2.inicio} durationInFrames={t2.fim - t2.inicio} layout="none" name={`Cena ${i + 1}`}>
@@ -1120,10 +1149,14 @@ export const Mundo3D: React.FC<Mundo3DProps> = (props) => {
         </Sequence>
       ))}
       {props.musica && <Audio src={staticFile(props.musica)} volume={() => props.volumeMusica} />}
+      {/* Um impacto grave no gancho e um whoosh baixinho em cada troca de cena (09/12/2026) */}
+      <Som tipo="impacto" em={1} volume={0.28} />
+      {linha.map((t2, i) => (i > 0 ? <Som key={`w${i}`} tipo="whoosh" em={t2.inicio - 8} volume={0.22} /> : null))}
       {/* O versículo (ou a lição) na luz, antes do fim da marca */}
       {props.final && (
-        <Sequence from={fimDasCenas} durationInFrames={MUNDO3D.final} name="Frase na luz">
+        <Sequence from={fimDasCenas} durationInFrames={quadrosDaLuz} name="Frase na luz">
           <FraseNaLuz frase={props.final.frase} linha={props.final.linha} botao={props.final.botao ?? props.botaoFinal} />
+          <VozDoFinal narracao={props.final.narracao} />
         </Sequence>
       )}
       {/* O fim da marca, dentro da cena (grua, placa, cinema ou pose: ver mundo3d/fim.ts) */}

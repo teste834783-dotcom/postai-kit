@@ -61,6 +61,11 @@ const NOVAS: Record<(typeof POSES_NOVAS)[number], PoseCompleta> = {
 
 /** A pose é de alguém sentado (com ou sem o celular)? */
 export const ehSentado = (pose?: string) => pose === "sentado" || pose === "sentado-livre";
+/**
+ * Da descida em diante (0 a 1), o corpo é desenhado sentado, sem as pernas. O Boneco, o Liso,
+ * o Palito e a poltrona do Conversa trocam no mesmo quadro (corpoSentadoAgora)
+ */
+export const CORPO_SENTADO = 0.35;
 
 /** A tabela do estilo (a do Boneco ou a do palito) com as poses novas */
 export function tabelaCompleta(tabela: TabelaDePoses, novas: Partial<Record<Pose2D, PoseCompleta>> = {}): Record<Pose2D, PoseCompleta> {
@@ -85,10 +90,10 @@ function progresso(desde: number, fps: number, rapido = false) {
   return Math.min(1.05, mola * 0.5 + curva * 0.5);
 }
 
-type Vetor = { esq0: number; esq1: number; dir0: number; dir1: number; sobe: number; descida: number };
+type Vetor = { esq0: number; esq1: number; dir0: number; dir1: number; sobe: number; descida: number; tela: number };
 const vetorDa = (tabela: Record<Pose2D, PoseCompleta>, pose: Pose2D): Vetor => {
   const p = tabela[pose] ?? tabela.normal;
-  return { esq0: p.esq[0], esq1: p.esq[1], dir0: p.dir[0], dir1: p.dir[1], sobe: p.sobe ?? 0, descida: ehSentado(pose) ? 1 : 0 };
+  return { esq0: p.esq[0], esq1: p.esq[1], dir0: p.dir[0], dir1: p.dir[1], sobe: p.sobe ?? 0, descida: ehSentado(pose) ? 1 : 0, tela: seguraCelular(pose) ? 1 : 0 };
 };
 const misturar = (a: Vetor, b: Vetor, p: number): Vetor => ({
   esq0: a.esq0 + (b.esq0 - a.esq0) * p,
@@ -98,6 +103,7 @@ const misturar = (a: Vetor, b: Vetor, p: number): Vetor => ({
   sobe: a.sobe + (b.sobe - a.sobe) * p,
   // A descida não passa do assento (sem sobra da mola)
   descida: a.descida + (b.descida - a.descida) * Math.min(1, p),
+  tela: a.tela + (b.tela - a.tela) * Math.min(1, p),
 });
 
 /** Os momentos em ordem de tempo (o roteiro pode trazer o "meio" e as ações fora de ordem) */
@@ -116,6 +122,11 @@ export type EstadoAnimado = {
   pulo: number;
   /** 0 = de pé, 1 = sentado (o corpo desce DESCIDA_SENTADO) */
   descida: number;
+  /**
+   * 0 a 1: o quanto a mão direita está com o celular de tela para a pessoa, no mesmo passo dos
+   * braços (o palito encurta o antebraço, que vem para a frente; sem salto na troca de pose)
+   */
+  tela: number;
   /** Quanto os ombros sobem (dar de ombros) */
   sobe: number;
   /** O celular na mão direita agora: o modo e o tamanho (0 a 1: aparece e some crescendo/encolhendo) */
@@ -168,11 +179,21 @@ export function estadoAnimado(momentosDoRoteiro: Array<Momento | Momento2D>, fra
     pose: atual.pose,
     pulo,
     descida: Math.max(0, v.descida + quique),
+    tela: v.tela,
     sobe: v.sobe,
     celular,
     treme,
   };
 }
+
+// Para a conta da descida os braços não importam: toda pose cai na `normal` desta tabela
+const SO_A_DESCIDA = { normal: { esq: [0, 0], dir: [0, 0] } } as unknown as Record<Pose2D, PoseCompleta>;
+/**
+ * O corpo está desenhado sentado neste quadro? A mesma conta do personagem (estadoAnimado), para
+ * o que fica em volta dele (a poltrona, o colo, o móvel) trocar junto com o desenho do corpo
+ */
+export const corpoSentadoAgora = (momentos: Array<Momento | Momento2D>, frame: number, fps: number) =>
+  momentos.length > 0 && estadoAnimado(momentos, frame, fps, SO_A_DESCIDA).descida > CORPO_SENTADO;
 
 /** Uma batida de gesto: sobe rápido e volta devagar (pico ~1 no quadro 4, some em ~16) */
 const batida = (t: number) => (t <= 0 ? 0 : (t / 4) * Math.exp(1 - t / 4));

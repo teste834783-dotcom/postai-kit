@@ -10,9 +10,10 @@
 // Uso: npm run conferir -- conteudo/<arquivo>.json
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cenariosFaltando } from "./cenarios-do-roteiro.ts";
-import { CONVERSA, duracaoDoMolde, estimarPalavras, falaDoNarrador, FPS, quadrosDaFala, quadrosDaFalaConversa } from "../src/moldes/tempos.ts";
+import { CONVERSA, duracaoDoMolde, estimarPalavras, falaDoNarrador, FPS, quadrosDaFala, quadrosDaFalaConversa, quadrosDasCenasDoDocumentario, quadrosDoFinal } from "../src/moldes/tempos.ts";
+import { trechosLongos } from "./imagem-na-tela.ts";
 import { VOZES, VOZES_DO_ELENCO } from "../src/componentes/personagens/vozes.ts";
-import { avisoDeDuracao, minutosDoCanal } from "./duracao-do-canal.ts";
+import { avisoDeDuracao, corteDaDuracao, minutosDoCanal } from "./duracao-do-canal.ts";
 import { palavrasDificeis, pronunciasDoVideo } from "./voz/pronuncias.ts";
 import { graficoSchema, ICONES, TIPOS_DE_GRAFICO } from "../src/moldes/documentario/infografico/schema.ts";
 import { normalizarPalavra } from "../src/moldes/documentario/infografico/numeros.ts";
@@ -21,10 +22,13 @@ import { corpoSemBracos } from "../src/componentes/personagens/semMangas.ts";
 import { conferirIlustra } from "../src/componentes/ilustracao/tempo.ts";
 import type { CenaDoPlano } from "../src/moldes/mundo3d/plano.ts";
 import { ilustraSchema } from "../src/componentes/ilustracao/schema.ts";
+import { OBJETOS } from "../src/moldes/mundo3d/nomes-dos-objetos.ts";
+import { medidasDoObjeto, objetoDePecasSchema, type ObjetoDePecas } from "../src/moldes/mundo3d/pecas.ts";
 import { rotulosSchema } from "../src/componentes/rotulos/schema.ts";
 import { conferirRotulos } from "../src/componentes/rotulos/tempo.ts";
 import { acharPalavra, palavrasEstimadas } from "../src/componentes/ilustracao/tempo.ts";
 import { LIMITES_DA_SILHUETA, silhuetaSchema } from "../src/moldes/silhueta/schema.ts";
+import { EXPRESSOES, expressaoDoRoteiro } from "../src/componentes/personagens/expressoes.ts";
 
 const arquivo = process.argv.slice(2).find((arg) => !arg.startsWith("--"));
 if (!arquivo || !existsSync(arquivo)) {
@@ -99,16 +103,38 @@ function conferirVoz(quem: string, onde: string, fala = "") {
   if (travessoes >= 2) aviso(quem, `${onde}: ${travessoes} travessões (—) na mesma fala soam como IA`);
 }
 
+/** Como o dono escolheu terminar o vídeo (public/marca/fim.json): "luz" é a frase na luz */
+function fimDoDono(): string | undefined {
+  try {
+    return existsSync("public/marca/fim.json") ? (JSON.parse(readFileSync("public/marca/fim.json", "utf8")) as { fim?: string }).fim : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function resultado(): never {
   // Palavra estrangeira ou difícil sem "pronuncia" (26/11/2026: "splagchnizomai" saiu
   // entrecortado num vídeo postado; a conferência da voz não pega palavra estrangeira)
   {
     const doCanal = existsSync(".postai-idioma") ? readFileSync(".postai-idioma", "utf8").trim() : "";
     const idioma = String((peca as Record<string, unknown>).idioma ?? (doCanal || "pt"));
-    const falas = ((peca.cenas ?? []) as Array<{ fala?: string }>).map((c) => c.fala ?? "").filter(Boolean);
+    const final = (peca as { final?: { frase?: string } }).final;
+    const falas = [...((peca.cenas ?? []) as Array<{ fala?: string }>).map((c) => c.fala ?? ""), final?.frase ?? ""].filter(Boolean);
     const dificeis = palavrasDificeis(falas, pronunciasDoVideo((peca as Record<string, unknown>).pronuncia as Record<string, string> | undefined, idioma), idioma);
     if (dificeis.length)
       aviso("roteirista", `a voz pode ler errado: ${dificeis.join(", ")}. Ponha em "pronuncia" como se lê (ex.: "splagchnizomai": "splanknízomai") ou troque por português`);
+  }
+  // A frase na luz sem a voz, com as cenas já narradas: o vídeo acabaria em silêncio na luz
+  // (desde 08/12/2026 o narrar lê a frase quando o vídeo acaba na luz)
+  {
+    const p = peca as { molde?: string; cenas?: Array<{ narracao?: unknown }>; final?: { frase?: string; narracao?: unknown } };
+    const cenasDoVideo = p.cenas ?? [];
+    if (["Conversa", "Mundo3D", "Silhueta"].includes(p.molde ?? "") && fimDoDono() === "luz" && p.final) {
+      if (!p.final.narracao && cenasDoVideo.length > 0 && cenasDoVideo.every((c) => c.narracao))
+        aviso("producao", "a frase do fim está sem voz (o vídeo acabaria em silêncio na luz): rode o narrar de novo, ele só narra o que falta");
+      const palavrasDoFim = (p.final.frase ?? "").split(/\s+/).filter(Boolean).length;
+      if (palavrasDoFim > 25) aviso("roteirista", `a frase do fim tem ${palavrasDoFim} palavras: o narrador lê a frase e o fim fica longo; deixe em até umas 25`);
+    }
   }
   for (const texto of avisos) console.log(`AVISO  ${texto}`);
   for (const texto of erros) console.log(`ERRO   ${texto}`);
@@ -176,8 +202,20 @@ function conferirQuadroDeEvidencias(doc: Record<string, unknown>, cenas: Record<
  * existe na fala e o que cada tipo precisa. Os números e as contas em si a
  * checadora confere (refazendo a conta).
  */
+/** O modelo visual: o da peça ou, sem ele, o do canal dark (o renderizar usa o mesmo). */
+function modeloDoVideo(doc: Record<string, unknown>): string | undefined {
+  const daPeca = (doc.estilo as { modelo?: string } | undefined)?.modelo;
+  if (daPeca) return daPeca;
+  try {
+    const arq = "canais/dark/estilo-narrado.json";
+    return existsSync(arq) ? (JSON.parse(readFileSync(arq, "utf8")) as { modelo?: string }).modelo : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function conferirInfografico(doc: Record<string, unknown>, cenas: Record<string, unknown>[]) {
-  const modelo = (doc.estilo as { modelo?: string; fundo?: unknown } | undefined)?.modelo;
+  const modelo = modeloDoVideo(doc);
   const info = modelo === "infografico";
   const fundo = (doc.estilo as { fundo?: unknown } | undefined)?.fundo;
   if (fundo !== undefined && fundo !== "escuro" && fundo !== "claro") erro("roteirista-narrado", 'estilo.fundo é "escuro" ou "claro"');
@@ -271,7 +309,7 @@ if (peca.molde === "Documentario") {
     post?: { titulo?: string; legenda?: string };
   };
   const longas = doc.cenas ?? [];
-  const infografico = (peca as { estilo?: { modelo?: string } }).estilo?.modelo === "infografico";
+  const infografico = modeloDoVideo(peca as Record<string, unknown>) === "infografico";
   // A duração do canal vem do canal-postai.md ("Uns N minutos de fala")
   const minutos = minutosDoCanal(process.argv.slice(2)) ?? 10;
   const total = longas.reduce((soma, c) => soma + palavras(c.fala), 0);
@@ -308,8 +346,11 @@ if (peca.molde === "Documentario") {
   {
     const falas = longas.reduce((soma, c) => soma + (c.narracao?.duracaoSeg ? Number(c.narracao.duracaoSeg) : quadrosDaFala({ fala: c.fala }) / FPS), 0);
     const video = duracaoDoMolde("Documentario", doc as unknown as Record<string, unknown>) / FPS;
+    // Acima de 130% trava (o aviso sozinho deixou sair um vídeo com 137%); de 120% a 130%, avisa
+    const corte = corteDaDuracao({ segundosDoVideo: video, segundosDeFala: falas, palavras: total, cenas: longas.length, minutos });
     const longo = avisoDeDuracao(video, falas, minutos);
-    if (longo) aviso("roteirista-narrado", longo);
+    if (corte) erro("roteirista-narrado", corte);
+    else if (longo) aviso("roteirista-narrado", longo);
   }
   const capitulos = longas.filter((c) => c.capitulo);
   if (!longas[0]?.capitulo) erro("roteirista-narrado", "a cena 1 precisa abrir um capítulo (vira o 00:00 da descrição)");
@@ -332,6 +373,19 @@ if (peca.molde === "Documentario") {
     if (!c.foto && !c.video && !c.busca && !doInfo) erro("roteirista-narrado", `cena ${n}: sem busca de imagem${infografico ? " nem gráfico" : ""}`);
     if (c.foto && !existsSync(`public/${c.foto}`)) erro("pesquisadora-de-imagens", `cena ${n}: a imagem ${c.foto} não existe em public/`);
     if (c.video && !existsSync(`public/${c.video}`)) erro("pesquisadora-de-imagens", `cena ${n}: o vídeo ${c.video} não existe em public/`);
+    // "lugares" são os nomes dos pontos da rota: sem a rota (o mapa animado), o molde não
+    // mostra nada e o campo sumia sem aviso (09/12/2026: cena 48 do Baruque, foto que não era mapa)
+    const { lugares, rota } = c as { lugares?: unknown; rota?: unknown };
+    if (Array.isArray(lugares) && lugares.some((l) => typeof l === "string" && l.trim())) {
+      if (!Array.isArray(rota)) {
+        if (c.foto || c.video)
+          erro(
+            "pesquisadora-de-imagens",
+            `cena ${n}: tem "lugares" sem "rota": os nomes só aparecem no mapa animado (a rota marcada na foto de um mapa). Ache um mapa com todos os lugares e marque a rota, ou tire "lugares" e use a cena como foto comum`,
+          );
+      } else if (lugares.length > rota.length)
+        aviso("pesquisadora-de-imagens", `cena ${n}: ${lugares.length} lugares e ${rota.length} pontos na rota: os nomes a mais não aparecem`);
+    }
   });
   // Cena sem imagem continua a imagem da anterior (o molde faz): o vídeo não para por
   // falta de foto. Só barra sem imagem na 1ª cena ou com mais de 2/3 das cenas sem imagem.
@@ -341,19 +395,24 @@ if (peca.molde === "Documentario") {
   if (longas[0] && !temImagem(longas[0])) erro("pesquisadora-de-imagens", "a cena 1 precisa de foto ou vídeo (as cenas sem imagem continuam a anterior)");
   else if (semFoto > (longas.length * 2) / 3)
     erro("pesquisadora-de-imagens", `${semFoto} de ${longas.length} cenas sem imagem: é imagem de menos (tente termos mais gerais ou outra fonte)`);
-  else if (semFoto) {
-    // Quanto tempo a mesma imagem fica na tela (aviso: o ideal é até uns 30 s)
-    let maior = 0;
-    let atual = 0;
-    for (const c of longas) {
-      const quadros = quadrosDaFala({ fala: c.fala, narracao: c.narracao?.duracaoSeg ? { duracaoSeg: c.narracao.duracaoSeg } : undefined });
-      atual = temImagem(c) ? quadros : atual + quadros;
-      maior = Math.max(maior, atual);
-    }
-    aviso(
-      "pesquisadora-de-imagens",
-      `${semFoto} cena(s) sem imagem: continuam a imagem anterior (a mais longa fica ${Math.round(maior / FPS)} s na tela; o ideal é até uns 30 s, mas não pare o vídeo por isso)`,
+  else if (semFoto) aviso("pesquisadora-de-imagens", `${semFoto} cena(s) sem imagem: continuam a imagem anterior (não pare o vídeo por isso)`);
+  // Quanto tempo a mesma imagem fica SEGUIDA na tela, somando as cenas sem foto e a mesma
+  // foto em cenas seguidas (antes só as sem foto: 09/12/2026, cidade.jpg nas cenas 15 a 18
+  // do Baruque, uns 35 s, passou sem aviso). O ideal é até uns 30 s
+  {
+    const quadros = quadrosDasCenasDoDocumentario(
+      longas.map((c) => ({ fala: c.fala, capitulo: c.capitulo, narracao: c.narracao?.duracaoSeg ? { duracaoSeg: c.narracao.duracaoSeg } : undefined })),
     );
+    const longos = trechosLongos(
+      longas.map((c, i) => ({ foto: c.foto, video: c.video, propria: !c.foto && !c.video && temImagem(c), quadros: quadros[i] })),
+      FPS,
+    );
+    for (const t of longos.slice(0, 5))
+      aviso(
+        "pesquisadora-de-imagens",
+        `${t.imagem} fica ${Math.round(t.segundos)} s seguidos na tela (${t.de === t.ate ? `cena ${t.de}` : `cenas ${t.de} a ${t.ate}`}): o ideal é até uns 30 s; ponha outra imagem em alguma dessas cenas, mas não pare o vídeo por isso`,
+      );
+    if (longos.length > 5) aviso("pesquisadora-de-imagens", `e mais ${longos.length - 5} trecho(s) com a mesma imagem por mais de 30 s seguidos`);
   }
   const usos = new Map<string, number>();
   for (const c of longas) if (c.foto) usos.set(c.foto, (usos.get(c.foto) ?? 0) + 1);
@@ -373,6 +432,9 @@ if (peca.molde === "Documentario") {
       aviso("pesquisadora-de-imagens", `${foto} fica na tela em ${vezes} cenas, contando as sem foto que continuam ela: ponha imagem em algumas dessas cenas`);
   if (!doc.encerramento) aviso("roteirista-narrado", "sem encerramento: o vídeo acaba na última cena");
   else if (tamanho(doc.encerramento) > 50) erro("roteirista-narrado", `encerramento com ${tamanho(doc.encerramento)} caracteres (até 50)`);
+  // "Já Caiu? a ficha?" (07/12/2026): o nome do canal colado numa frase deixa uma pergunta no meio, seguida de minúscula
+  else if (/[?!]\s+\p{Ll}/u.test(doc.encerramento))
+    erro("roteirista-narrado", `encerramento "${doc.encerramento}": depois de ? ou ! a frase recomeça com maiúscula. Não cole o nome do canal noutra frase (ex.: "Já Caiu? a ficha?"): escreva uma frase só`);
   if (!doc.capa?.titulo) erro("roteirista-narrado", "falta capa.titulo");
   else {
     if (palavras(doc.capa.titulo) > 4) erro("roteirista-narrado", `capa.titulo com ${palavras(doc.capa.titulo)} palavras (até 4, letra grande na capa)`);
@@ -431,15 +493,16 @@ if (peca.molde === "Documentario") {
 // combinações que davam defeito na tela (objeto na mão com as duas mãos ocupadas,
 // plano "ombro" sem ninguém, troca de lugar rápida demais).
 if (peca.molde === "Mundo3D") {
-  type Acao3D = { quem?: string; em?: string | number; acao?: string; ate?: [number, number]; para?: string; objeto?: string };
+  type Acao3D = { quem?: string; em?: string | number; acao?: string; ate?: [number, number]; para?: string; objeto?: string; expressao?: string };
   type Cena3D = {
     fala?: string;
     quem?: string;
     plano?: string;
     foco?: string;
     lugar?: string;
-    estados?: Record<string, { pose?: string; ate?: [number, number] }>;
-    mudancas?: Array<{ em?: number; quem?: string; pose?: string }>;
+    estados?: Record<string, { pose?: string; expressao?: string; ate?: [number, number] }>;
+    mudancas?: Array<{ em?: number; quem?: string; pose?: string; expressao?: string }>;
+    multidao?: { expressao?: string };
     acoes?: Acao3D[];
     camera?: { cortar?: boolean };
     narracao?: { duracaoSeg?: number; legendas?: Array<{ texto: string }> };
@@ -451,7 +514,8 @@ if (peca.molde === "Mundo3D") {
     personagens?: Array<{ id: string; visual?: unknown; onde?: [number, number]; cenas?: number[]; figurino?: number }>;
     multidao?: unknown;
     cenas?: Cena3D[];
-    objetos?: Array<{ tipo: string; perto?: string; naMao?: boolean; cenas?: number[] }>;
+    objetos?: Array<{ tipo: string; perto?: string; naMao?: boolean; cenas?: number[]; onde?: [number, number]; lado?: string; escala?: number }>;
+    objetosProprios?: unknown[];
     ctaFinal?: string;
     botaoFinal?: string;
     fimDoVideo3d?: string;
@@ -464,8 +528,10 @@ if (peca.molde === "Mundo3D") {
   const ids = new Set((m.personagens ?? []).map((p) => p.id));
   const PLANOS = ["aberto", "medio-aberto", "medio", "close", "de-baixo", "por-cima", "ombro", "detalhe"];
   const AMBIENTES = ["campo", "deserto", "cidade", "aldeia", "moderno", "reino", "mar", "salao", "serra", "sertao", "europa"];
+  // As poses de estados e mudancas (as mesmas do POSES do src/moldes/Mundo3D.tsx); as ações vão além
+  const POSES_3D = ["normal", "cintura", "celular", "celular-baixo", "cabeca", "explicando", "comemorando", "pensando", "sentado", "apontando", "caido", "abraco"];
   const ACOES = [
-    "normal", "cintura", "celular", "celular-baixo", "cabeca", "explicando", "comemorando", "pensando", "sentado", "apontando", "caido", "abraco",
+    ...POSES_3D,
     "andar", "correr", "virar", "olhar", "olhar-cima", "olhar-baixo", "ajoelhar", "orar", "ajoelhar-orando", "levantar-bracos", "chorar", "acenar",
     "entregar", "abracar", "sentar", "levantar", "cair", "assustar", "cruzar-bracos", "mostrar", "apontar", "comemorar", "pensar", "explicar",
   ];
@@ -479,6 +545,27 @@ if (peca.molde === "Mundo3D") {
   if (cenas.length < 3) erro("roteirista", `só ${cenas.length} cena(s): um vídeo pede de 5 a 12`);
   if (cenas.length > 14) erro("roteirista", `${cenas.length} cenas: no máximo 14 (o vídeo passa de 1 minuto)`);
   if (tamanho(m.titulo) > 60) erro("roteirista", `título com ${tamanho(m.titulo)} letras (até 60, cabe em 4 linhas)`);
+  // O molde só aceita isto: antes o erro aparecia no render, com a voz já pronta (02/12 e 06/12/2026)
+  const elenco3d = m.personagens ?? [];
+  if (elenco3d.length > 4)
+    erro("roteirista", `${elenco3d.length} personagens: o Mundo 3D aceita até 4 (${elenco3d.map((p) => p.id).join(", ")}); quem sobra vira "multidao" ou sai da história`);
+  cenas.forEach((c, i) => {
+    for (const [quem, e] of Object.entries(c.estados ?? {}))
+      if (e?.pose && !POSES_3D.includes(e.pose))
+        erro("roteirista", `cena ${i + 1}: estados.${quem}.pose "${e.pose}" não existe (em estados vale só ${POSES_3D.join(", ")}; o resto é ação, em acoes)`);
+    for (const mu of c.mudancas ?? [])
+      if (mu.pose && !POSES_3D.includes(mu.pose))
+        erro("roteirista", `cena ${i + 1}: mudancas pose "${mu.pose}" não existe (vale só ${POSES_3D.join(", ")}; o resto é ação, em acoes)`);
+    // A expressão sem desenho nem parecida ("triste" vira preocupada) quebrava no render (09/12/2026)
+    const expressoes: Array<[string, string | undefined]> = [
+      ...Object.entries(c.estados ?? {}).map(([quem, e]): [string, string | undefined] => [`estados.${quem}`, e?.expressao]),
+      ...(c.mudancas ?? []).map((mu): [string, string | undefined] => ["mudancas", mu.expressao]),
+      ...(c.acoes ?? []).map((a): [string, string | undefined] => ["acoes", a.expressao]),
+      ["multidao", c.multidao?.expressao],
+    ];
+    for (const [onde, expressao] of expressoes)
+      if (expressao && !expressaoDoRoteiro(expressao)) erro("roteirista", `cena ${i + 1}: ${onde}: expressão "${expressao}" não existe (vale ${EXPRESSOES.join(", ")})`);
+  });
   const presente = (id: string, n: number) => {
     const p = (m.personagens ?? []).find((x) => x.id === id);
     return !!p && (!p.cenas?.length || p.cenas.includes(n));
@@ -506,6 +593,30 @@ if (peca.molde === "Mundo3D") {
   };
   const objetoNaMao = (id: string, n: number) =>
     (m.objetos ?? []).some((o) => o.naMao && donoNaCena(o, n) === id && (!o.cenas?.length || (n >= Math.min(...o.cenas) && n <= Math.max(...o.cenas))));
+  // Os objetos (09/12/2026): do kit ou próprios (objetosProprios, feitos pela modeladora ou
+  // trazidos da biblioteca do Postaí pelo npm run objetos). O que não existe vira erro da
+  // modeladora: ela cria, em vez de a equipe trocar a história ou anotar um limite
+  const proprios = new Map<string, ObjetoDePecas>();
+  for (const [i, bruto] of (m.objetosProprios ?? []).entries()) {
+    const lido = objetoDePecasSchema.safeParse(bruto);
+    if (!lido.success) {
+      erro("modeladora", `objetosProprios[${i}]: ${lido.error.issues.slice(0, 3).map((x) => `${x.path.join(".")}: ${x.message}`).join("; ")}`);
+      continue;
+    }
+    if ((OBJETOS as readonly string[]).includes(lido.data.id)) erro("modeladora", `objetosProprios: "${lido.data.id}" já é um objeto do kit (use outro id)`);
+    proprios.set(lido.data.id, lido.data);
+  }
+  const faltam = [...new Set((m.objetos ?? []).map((o) => o.tipo).filter((t) => !(OBJETOS as readonly string[]).includes(t) && !proprios.has(t)))];
+  if (faltam.length)
+    erro(
+      "modeladora",
+      `objeto${faltam.length > 1 ? "s" : ""} que ainda não existe${faltam.length > 1 ? "m" : ""}: ${faltam.join(", ")}. Rode npm run objetos -- <roteiro> (traz da biblioteca do Postaí); o que faltar, a modeladora cria`,
+    );
+  for (const o of m.objetos ?? []) {
+    const p = proprios.get(o.tipo);
+    if (o.naMao && p && !p.naMao) erro("diretora-de-arte", `objeto ${o.tipo}: naMao, mas o objeto próprio não é de mão (naMao dele está desligado)`);
+  }
+  const objetosNoChao = new Set((m.objetos ?? []).filter((o) => !o.naMao && (o.onde || (o.perto && ids.has(o.perto)))).map((o) => o.tipo));
   conferirIlustracoes(cenas);
   conferirTextoNaCena(cenas as Array<Cena3D & { rotulos?: unknown; ilustra?: unknown[] }>, "Mundo3D", ids);
   cenas.forEach((cena, i) => {
@@ -515,8 +626,8 @@ if (peca.molde === "Mundo3D") {
     conferirVoz("roteirista", `cena ${n}`, cena.fala);
     if (!PLANOS.includes(cena.plano ?? "")) erro("roteirista", `cena ${n}: plano "${cena.plano}" (use ${PLANOS.join(", ")})`);
     const foco = cena.foco ?? "";
-    if (!(ids.has(foco) || (foco === "multidao" && m.multidao) || (foco === "ponte" && temPonte)))
-      erro("roteirista", `cena ${n}: foco "${foco}" não existe (um id de personagens, "multidao" ou "ponte")`);
+    if (!(ids.has(foco) || (foco === "multidao" && m.multidao) || (foco === "ponte" && temPonte) || objetosNoChao.has(foco)))
+      erro("roteirista", `cena ${n}: foco "${foco}" não existe (um id de personagens, "multidao", "ponte" ou o tipo de um objeto no chão, com "onde" ou "perto")`);
     else if (ids.has(foco) && !presente(foco, n)) erro("roteirista", `cena ${n}: o foco "${foco}" não está nesta cena (veja "cenas" dele em personagens)`);
     if (cena.quem && !ids.has(cena.quem)) erro("roteirista", `cena ${n}: quem "${cena.quem}" não está em personagens`);
     for (const id of Object.keys(cena.estados ?? {})) if (!ids.has(id)) erro("roteirista", `cena ${n}: estado de "${id}", que não está em personagens`);
@@ -580,6 +691,7 @@ if (peca.molde === "Mundo3D") {
         personagens: (m.personagens ?? []).map((p) => ({ ...p, onde: p.onde as [number, number] })),
         multidao: doc3d.multidao ? { quantos: doc3d.multidao.quantos, naPonte: doc3d.multidao.naPonte ?? true } : null,
         objetos: m.objetos ?? [],
+        tamanhos: Object.fromEntries([...proprios].map(([id, o]) => [id, medidasDoObjeto(o)])),
         ambiente: ambiente,
         semente: doc3d.cenario?.semente ?? sementeDoTexto(doc3d.titulo ?? ""),
         linha,
@@ -625,6 +737,10 @@ if (peca.molde === "Mundo3D") {
     else if (m.fimDoVideo3d === "placa" && m.qr) aviso("diretora-de-arte", 'fimDoVideo3d "placa" com qr: o QR fica pequeno ao lado; prefira "cinema" ou "pose"');
   }
   if (!m.post?.titulo || !m.post?.legenda) erro("roteirista", 'falta "post": { "titulo", "legenda" }');
+  // Como o vídeo termina: a frase na luz só quando o dono escolheu (public/marca/fim.json)
+  const temFinal = Boolean((peca as { final?: unknown }).final);
+  if (fimDoDono() === "luz" && !temFinal) erro("roteirista", 'o dono escolheu terminar na frase na luz: ponha "final" { frase, linha, botao (pedindo para seguir) }');
+  if (fimDoDono() !== "luz" && temFinal) aviso("roteirista", 'o "final" (frase na luz) não sai: o dono não escolheu terminar na luz (o vídeo acaba no fim da marca)');
   console.log(`Mundo3D: ${cenas.length} cenas, uns ${Math.round(segundos)} s de fala, ${cenas.reduce((s2, c) => s2 + (c.acoes?.length ?? 0), 0)} ações.`);
   resultado();
 }
@@ -722,6 +838,18 @@ if (peca.molde === "Silhueta") {
   const fimEscolhido = existsSync("public/marca/fim.json") ? (JSON.parse(readFileSync("public/marca/fim.json", "utf8")) as { fim?: string }).fim : undefined;
   if (fimEscolhido === "luz" && !doc.final) erro("roteirista", 'o dono escolheu terminar na frase na luz: ponha "final" { frase, linha, botao (pedindo para seguir) }');
   if (fimEscolhido !== "luz" && doc.final) aviso("roteirista", 'o "final" (frase na luz) não sai: o dono não escolheu terminar na luz (o vídeo acaba no cartão do fim)');
+  // O vídeo pronto: a fala mais os respiros de cada cena e o fim (com as mesmas regras do renderizar:
+  // na luz, sem o cartão; fora dela, sem a frase). Uma fala de 58 s saía num vídeo de 70 s sem
+  // aviso (crítica de 04/12/2026)
+  // Desde 08/12/2026 o narrador lê a frase na luz: antes do narrar, conta a leitura estimada
+  const comoSai = fimEscolhido === "luz" ? { ...doc, ctaFinal: doc.final ? "" : doc.ctaFinal } : { ...doc, final: undefined };
+  const finalQueSai = fimEscolhido === "luz" ? (doc.final as { frase?: string } | undefined) : undefined;
+  const total = (duracaoDoMolde("Silhueta", { ...comoSai, final: undefined }) + quadrosDoFinal(finalQueSai, true)) / FPS;
+  if (total > 60.5)
+    aviso(
+      "roteirista",
+      `o vídeo pronto fica com uns ${Math.round(total)} s (uns ${Math.round(segundos)} s de fala, mais os respiros entre as cenas e o fim${finalQueSai ? ", com a frase na luz lida pelo narrador" : ""}): passa de 60 s. Para caber, a fala fica em uns ${Math.max(30, Math.floor(segundos - (total - 60)))} s${finalQueSai ? " (ou a frase do fim mais curta)" : ""}`,
+    );
   const textoTodo = JSON.stringify({ ...doc, cenas: cenas.map(({ narracao: _n, ...resto }) => resto) });
   if (/sua ?marca|@suamarca|lorem ipsum/i.test(textoTodo)) erro("roteirista", 'texto de exemplo ("Sua Marca") no roteiro');
   console.log(`Silhueta: ${cenas.length} cenas, uns ${Math.round(segundos)} s de fala, ${comDiagrama} diagrama(s), ${new Set(cenas.map((c) => c.cenario)).size} cenário(s).`);
@@ -930,12 +1058,14 @@ cenas.forEach((cena, i) => {
     for (const id of ids) {
       const e = estadoNa(cena, id);
       if (e?.pose) posesPorPessoa.set(id, e.pose);
+      if (e?.expressao && !expressaoDoRoteiro(e.expressao)) erro("diretora-de-arte", `cena ${i + 1}: estados.${id}: expressão "${e.expressao}" não existe (${EXPRESSOES.join(", ")})`);
     }
     const legendas = linha2d[i].palavras.map((w) => normalizar(w.texto));
     for (const a of cena.acoes ?? []) {
       if (!a.quem || !ids.includes(a.quem)) erro("diretora-de-arte", `cena ${i + 1}: ação de "${a.quem}", que não está no elenco (${ids.join(", ")})`);
       if (!a.pose && !a.acao && !a.expressao) erro("diretora-de-arte", `cena ${i + 1}: ação sem pose, acao nem expressao (em "${a.em}")`);
       if (a.pose && !(POSES_DO_ROTEIRO as readonly string[]).includes(a.pose)) erro("diretora-de-arte", `cena ${i + 1}: pose "${a.pose}" não existe (${POSES_DO_ROTEIRO.join(", ")})`);
+      if (a.expressao && !expressaoDoRoteiro(a.expressao)) erro("diretora-de-arte", `cena ${i + 1}: expressão "${a.expressao}" não existe (${EXPRESSOES.join(", ")})`);
       if (a.acao && !(ACOES as readonly string[]).includes(a.acao)) erro("diretora-de-arte", `cena ${i + 1}: acao "${a.acao}" não existe (${ACOES.join(", ")})`);
       const alvo = normalizar(a.em ?? "");
       const achou =

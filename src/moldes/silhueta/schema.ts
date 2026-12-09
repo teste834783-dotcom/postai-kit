@@ -110,12 +110,14 @@ export const silhuetaSchema = z.object({
   pronuncia: z.record(z.string(), z.string()).optional(),
   musica: z.string().optional().describe("musica/calma-reflexao.mp3, calma-esperanca.mp3 ou calma-drama.mp3"),
   volumeMusica: z.number().min(0).max(0.5).default(0.1),
+  efeitos: z.boolean().optional().describe("Desliga os efeitos sonoros com false (impacto no gancho, whoosh na troca de cena, risco no diagrama)"),
   ctaInicial: z.string().max(36).optional().describe("Chamada curta embaixo do título nos primeiros segundos"),
   final: z
     .object({
       frase: z.string().max(180),
       linha: z.string().max(60).optional(),
       botao: z.string().max(30).optional(),
+      narracao: narracaoSchema.optional().describe("A voz do narrador lendo a frase (preenchido pelo npm run narrar)"),
     })
     .optional()
     .describe("Frase na luz (só se o dono escolheu terminar na luz)"),
@@ -130,7 +132,7 @@ export const silhuetaSchema = z.object({
     })
     .optional(),
   post: z.object({ titulo: z.string().optional(), legenda: z.string().optional() }).passthrough().optional(),
-  idioma: z.enum(["pt", "en", "es"]).optional(),
+  idioma: z.enum(["pt", "en", "es", "it", "fr", "de"]).optional(),
 });
 
 export type SilhuetaProps = z.infer<typeof silhuetaSchema>;

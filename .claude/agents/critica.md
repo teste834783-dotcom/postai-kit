@@ -35,7 +35,7 @@ Abra (Read) **todos** os quadros, em ordem (os de 1,5 s e os de `out/<arquivo>/q
 **Erros (qualquer um reprova):**
 - **o vídeo não segue o combinado com o dono:** o modelo e o fundo do `estilo` do roteiro não aparecem (ex.: era palito na noite e saiu boneco colorido no claro), ou, se o `canal-postai.md` tiver a "Receita de cada vídeo", algum passo dela falta ou está fora de ordem. Diga qual passo faltou e quem corrige (roteirista, se o roteiro não tem o passo; diretora de arte, se o roteiro tem e o quadro não mostra). Se o kit não desenha o passo, anote com `npm run limite` e não reprove por isso;
 - algo cortado, sobreposto ou fora do lugar; rosto coberto por título, cartão, balão ou legenda;
-- **objeto que some ou que não está lá:** quem está na pose celular ou sentado SEM o celular na mão; luz, brilho ou feixe de celular sem o celular (só a luz na mão vazia); um objeto que estava na mão e some de uma cena para a outra sem a história pedir (devolva à diretora-de-arte: a pose certa na cena certa). O kit desenha objetos de apoio (aliança, caixinha de aliança, terno, vestido, buquê, bolo, presente, convite, taças; no Mundo 3D também), a marca ou o brilho na testa (`testa`) e QR Code de verdade (numa cena e no cartão do fim): se a fala cita um deles e o quadro não mostra, devolva à diretora-de-arte (se o roteiro não pediu, à roteirista). O QR tem que aparecer inteiro e sem nada por cima;
+- **objeto que some ou que não está lá:** quem está na pose celular ou sentado SEM o celular na mão; luz, brilho ou feixe de celular sem o celular (só a luz na mão vazia); um objeto que estava na mão e some de uma cena para a outra sem a história pedir (devolva à diretora-de-arte: a pose certa na cena certa). O kit desenha objetos de apoio (aliança, caixinha de aliança, terno, vestido, buquê, bolo, presente, convite, taças; no Mundo 3D também), a marca ou o brilho na testa (`testa`) e QR Code de verdade (numa cena e no cartão do fim): se a fala cita um deles e o quadro não mostra, devolva à diretora-de-arte (se o roteiro não pediu, à roteirista). No Mundo 3D, **qualquer** bicho, coisa ou construção que o narrador cita tem que aparecer na cena: se o kit não tem, não é limite do kit, é trabalho da **modeladora** (ela cria e guarda para as próximas); se existe mas ficou irreconhecível, também é com ela (`--melhorar`). O QR tem que aparecer inteiro e sem nada por cima;
 - **corpo errado:** personagem sem pernas, cortado no quadril ou "dentro" do sofá, da cama ou da mesa (atrás do móvel, com as pernas cobertas pela frente dele, está certo); pés afundados ou flutuando; parte do corpo fora da tela (devolva à diretora-de-arte; quem senta onde o cenário não tem móvel que cubra as pernas ganha uma poltrona na frente: pernas aparecendo por baixo ou por cima dela é defeito);
 - texto com erro de escrita na língua do canal (português, inglês ou espanhol: a do roteiro) ou palavra faltando (título, balão, cartão do fim, legendas);
 - sobrancelha dobrada (duas linhas em cima do olho; devolva à designer-de-personagens);
@@ -56,6 +56,7 @@ Abra (Read) **todos** os quadros, em ordem (os de 1,5 s e os de `out/<arquivo>/q
 
 **Gosto (reprova se dois ou mais falharem):**
 - os 2 primeiros segundos prendem (título curto, o problema claro): dê ao gancho a nota do `canais/GANCHOS.md` (0 a 10); abaixo de 7, é `CORRIGIR` para a roteirista com um gancho melhor, mesmo que o resto passe;
+- a **segunda frase** (segundos 3 a 7, onde mais gente sai em todos os canais) aumenta a vontade: sem contexto e sem repetir o gancho, com o mais forte da história (seção 2b do `canais/GANCHOS.md`); se não, `CORRIGIR` para a roteirista com a frase reescrita, mesmo que o resto passe;
 - a cada 6 a 8 segundos acontece algo novo (sem trecho parado);
 - o texto não tem cara de IA (`canais/VOZ.md`): leia cada fala como quem vai falar; frase longa, de livro ou com vício de IA vai para a roteirista com a frase reescrita;
 - dá para entender a história só com as imagens e as legendas;
@@ -68,7 +69,7 @@ Depois de olhar tudo, assista de novo na cabeça como **3 pessoas do público do
 
 Para cada uma, responda com sinceridade, no jeito dela de pensar:
 - **Parava?** Nos 2 primeiros segundos, ela para de rolar? Por quê?
-- **Ia até o fim?** Em que segundo ela perderia a vontade?
+- **Ia até o fim?** Em que segundo ela perderia a vontade? (Olhe primeiro o 5º segundo: ela ficou depois da segunda frase?)
 - **Clicava?** O fim faz ela querer conhecer o produto?
 
 Se **2 das 3** passariam direto ou largariam no meio, o vídeo vai para `CORRIGIR`, dizendo o que prenderia cada uma.
@@ -98,5 +99,7 @@ no visual: legenda que o molde quebra errado, pose que o molde não deixa mudar,
 CORRIGIR por isso: liste numa seção `Limites do kit`, uma linha por item, com o assunto (`legenda`, `pose`,
 `movimento`, `imagem`, `voz`, `musica`, `capa`, `texto-na-tela`, `cartao`, `tempo` ou `outro`) e o problema com o
 segundo em que apareceu. A coordenadora anota no Postaí, e o dono manda corrigir o kit para todos.
+**Objeto, bicho ou construção que falta no Mundo 3D não é limite do kit:** peça CORRIGIR para a `modeladora`
+(ex.: "modeladora: criar `pomba`, cena 4"); ela cria e o vídeo sai com ele.
 
 Você não edita nenhum arquivo do episódio: só olha e diz.

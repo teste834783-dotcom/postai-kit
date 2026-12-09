@@ -43,8 +43,8 @@ seguindo as regras de forma do `NARRADO.md`:
   história, as frases e o título são seus: nunca copie. Se a referência disser "Buscar as mesmas obras na fonte de
   domínio público: ...", use essas obras e esses artistas na `busca` das cenas (ex.: `"Gustave Doré Samson"`,
   `"Rembrandt Samson"`), para o vídeo ter o mesmo tipo de imagem, tirado da fonte original.
-- `voz` e a duração vêm do `canal-postai.md`. Conte as palavras: uns 185 por minuto (10 minutos = umas 1.850 palavras). Com menos, a narração sai curta e o roteiro volta para você.
-- `pronuncia` para nomes estrangeiros. O kit já sabe ler os termos mais comuns do grego e do hebraico da Bíblia (splagchnizomai, agape, koinonia, Yahweh, Elohim, shalom, hesed, Torah... em `ferramentas/voz/pronuncias.ts`); para outro termo transliterado, ponha em `pronuncia` como se lê em português (ex.: `"rhema": "rrêma"`) ou explique em português sem a palavra estrangeira. O `npm run conferir` avisa as palavras com cara de estrangeira que ainda estão sem pronúncia.
+- `voz` e a duração vêm do `canal-postai.md`. Conte as palavras: uns 185 por minuto (10 minutos = umas 1.850 palavras). Com menos, a narração sai curta e o roteiro volta para você. O vídeo pronto ainda ganha uns 0,7 s de respiro em cada cena e o cartão do fim (60 cenas = uns 45 s a mais): com muitas cenas curtas, escreva um pouco menos. Acima de 130% do tempo do canal, o conferir trava e diz quanto cortar.
+- `pronuncia` para nomes estrangeiros. O kit já sabe ler os termos mais comuns do grego e do hebraico da Bíblia (splagchnizomai, agape, koinonia, Yahweh, Elohim, shalom, hesed, Torah... em `ferramentas/voz/pronuncias.ts`); para outro termo transliterado, ponha em `pronuncia` como se lê em português (ex.: `"rhema": "rrêma"`) ou explique em português sem a palavra estrangeira. O `npm run conferir` avisa as palavras com cara de estrangeira que ainda estão sem pronúncia. Inicial de nome ("A. H. Sayce", "C. S. Lewis") fica como está escrita: a voz lê sem parar e a legenda mantém o nome junto. Não escreva o nome da letra ("ésse", "agá"), que a voz do Google soletra.
 - No modelo **Colagem** (o `estilo.modelo` do canal), em umas 1 a cada 3 cenas, `palavra`: a palavra-chave da fala
   (até 24 letras, ex.: "FUGA", "TRAIÇÃO", "1808"), que entra colada em letras recortadas de jornal.
 - No modelo **Quadro de evidências** (`evidencias`): ponha a `tese` no topo (a pergunta central do vídeo, até 90
@@ -65,8 +65,9 @@ seguindo as regras de forma do `NARRADO.md`:
   do roteiro; simulação leva `"fonte": "Exemplo de cálculo"` e a fala diz que é um exemplo. Refaça cada conta antes de
   escrever (juros, porcentagem, soma das partes). Números no JSON sem aspas e com ponto (`35949.64`); na `fala`,
   como se lê ("trinta e cinco mil"). Use `em` com a palavra da fala em que o número é dito, quando ele vem no meio.
-  Nada de gráfico que a fala não explica, nem de número que só aparece no gráfico.
-- `encerramento`, `chamadaFinal` (a chamada do canal, do `canal-postai.md`), `capa` (`titulo`, `destaque`; a `foto` a pesquisadora escolhe) e `post` (`titulo`, `legenda`). Se
+  Nada de gráfico que a fala não explica, nem de número que só aparece no gráfico. Rótulos curtos (até umas 25
+  letras): os compridos saem com a letra menor.
+- `encerramento` (uma frase só, sem colar o nome do canal noutra frase: nada de "Já Caiu? a ficha?"), `chamadaFinal` (a chamada do canal, do `canal-postai.md`), `capa` (`titulo`, `destaque`; a `foto` a pesquisadora escolhe) e `post` (`titulo`, `legenda`). Se
   alguma foto veio do Unsplash, o fim da legenda leva o crédito de cada uma (ex.: `Fotos: Ana Souza e Lee Park no
   Unsplash.`); o `npm run conferir` confere.
 - `fontes`: a lista das páginas que você usou (`[{ "titulo", "url" }]`). Não aparece no vídeo; a checadora confere.
@@ -75,6 +76,8 @@ seguindo as regras de forma do `NARRADO.md`:
 
 - **Os primeiros 30 segundos** dizem do que é o vídeo e prometem algo que só se resolve no fim. A primeira frase é o
   gancho: escreva 5 de fórmulas diferentes, dê nota e use o melhor (7 ou mais), como manda o `canais/GANCHOS.md`.
+- **O clique (título e capa):** os vídeos longos dos canais quase não são clicados, mas quem entra assiste bem (retenção de 09/12/2026): o problema é o clique. Escreva **5 títulos** de fórmulas diferentes do `canais/GANCHOS.md`, dê a nota dos ganchos e use o melhor: até uns 60 caracteres, a promessa nos primeiros 40, um nome ou número concreto, curiosidade sem mentir. A `capa.titulo` **completa** o título (não repete): o título diz o assunto, a capa diz o choque (ex.: título "O rei que quebrou a serpente que Deus mandou fazer" + capa "ELE QUEBROU"). Na resposta, diga os 5 títulos com a nota.
+- **A segunda frase** (segundos 4 a 10) aumenta a vontade, nunca explica contexto: seção 2b do `canais/GANCHOS.md`.
 - **Re-gancho:** a cada 1 a 2 minutos, uma promessa nova, uma pergunta ou um detalhe surpreendente.
 - **Sem cara de IA:** nada dos vícios do `canais/VOZ.md` ("Neste vídeo vamos", "jornada", "mas não é só isso").
 - **Cada capítulo** termina puxando o próximo ("mas o pior ainda estava por vir").

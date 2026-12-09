@@ -1,7 +1,8 @@
 import { Audio } from "@remotion/media";
 import React, { useMemo } from "react";
 import { AbsoluteFill, Img, interpolate, Sequence, staticFile, useCurrentFrame } from "remotion";
-import { Musica } from "../componentes/audio/Som";
+import { EfeitosContexto, Musica, Som } from "../componentes/audio/Som";
+import { planoNoQuadro, planosDaCena, type PlanoNaCena } from "./silhueta/planos";
 import { palavrasDaNarracao, palavrasEstimadas, quadroDaPalavra, type PalavraNoTempo } from "../componentes/ilustracao/tempo";
 import { cores as coresDaMarca } from "../nucleo/marca";
 import { textosDoIdioma } from "../nucleo/textosFixos";
@@ -10,8 +11,9 @@ import { coresDaCena, misturar, type CoresDaCena } from "./silhueta/cores";
 import { Paisagem, VARIACOES } from "./silhueta/Paisagem";
 import { cameraDaCena, type CenaDaSilhueta, type PoseDaFigura, type SilhuetaProps } from "./silhueta/schema";
 import { FimDaSilhueta, FraseNaLuzDaSilhueta } from "./silhueta/Fim";
+import { VozDoFinal } from "../componentes/cenas/FraseNaLuz";
 import { alturaDoTitulo, ChamadaInicial, Diagrama, Legenda, paginasDaLegenda, tempoDoDiagrama, Titulo, type PalavraDaLegenda } from "./silhueta/Textos";
-import { duracaoDoMolde, estimarPalavras, FPS, quadrosDaCenaSilhueta, quadrosDaFalaConversa, SILHUETA } from "./tempos";
+import { duracaoDoMolde, estimarPalavras, FPS, quadrosDaCenaSilhueta, quadrosDaFalaConversa, quadrosDoFinal, SILHUETA } from "./tempos";
 
 // Molde Silhueta (28/11/2026): vídeo curto vertical contado por um narrador
 // sobre paisagens em silhueta de 2 a 3 cores (Calvário, estrada, mar, monte,
@@ -37,6 +39,8 @@ type Tomada = {
   cores: CoresDaCena;
   /** Os gestos da figura, no quadro da cena em que a palavra é dita */
   gestos: Array<{ quadro: number; pose: PoseDaFigura }>;
+  /** Os cortes de câmera dentro da cena (aberto, perto, médio) */
+  planos: PlanoNaCena[];
 };
 
 function linhaDoTempo(props: SilhuetaProps): Tomada[] {
@@ -56,6 +60,7 @@ function linhaDoTempo(props: SilhuetaProps): Tomada[] {
         const achada = quadroDaPalavra(palavras, g.em);
         return achada.achou ? [{ quadro: achada.quadro, pose: g.pose }] : [];
       }),
+      planos: planosDaCena({ indice, inicioNoVideo: inicio, duracao, temPessoa: (cena.figura ?? "nenhuma") !== "nenhuma" }),
     };
     inicio += duracao;
     return t;
@@ -101,16 +106,17 @@ function composicaoDaCena(cenas: ReadonlyArray<Pick<CenaDaSilhueta, "cenario" | 
  * grande na última (o loop). 2ª rodada, 28/11/2026.
  */
 function presencaDoTitulo(linha: Tomada[], frame: number, tituloNoFim: boolean) {
-  const terceira = linha[2]?.inicio ?? Infinity;
+  // Com menos de 3 cenas o título fica (o Infinity no interpolate quebrava o render)
+  const terceira = linha[2]?.inicio;
   const ultima = linha[linha.length - 1];
   const volta = tituloNoFim && linha.length >= 3 ? interpolate(frame, [ultima.inicio - 4, ultima.inicio + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
-  return Math.max(volta, interpolate(frame, [terceira, terceira + 15], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
+  return Math.max(volta, terceira === undefined ? 1 : interpolate(frame, [terceira, terceira + 15], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
 }
 
 /** O quanto o título está grande (1) ou pequeno no alto (0) neste quadro */
 function grandezaDoTitulo(linha: Tomada[], frame: number, tituloNoFim: boolean) {
-  const segunda = linha[1]?.inicio ?? Infinity;
-  let g = interpolate(frame, [segunda, segunda + 20], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const segunda = linha[1]?.inicio;
+  let g = segunda === undefined ? 1 : interpolate(frame, [segunda, segunda + 20], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const ultima = linha[linha.length - 1];
   if (tituloNoFim && linha.length >= 3) g = Math.max(g, interpolate(frame, [ultima.inicio, ultima.inicio + 20], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
   return g;
@@ -185,10 +191,12 @@ export const Silhueta: React.FC<SilhuetaProps> = (props) => {
       id={`s${t.indice}`}
       semente={t.indice + 1}
       gestos={t.gestos}
+      plano={planoNoQuadro(t.planos, frame - t.inicio, t.duracao)}
       {...composicaoDaCena(props.cenas, t.indice)}
     />
   );
   return (
+    <EfeitosContexto.Provider value={props.efeitos ?? true}>
     <AbsoluteFill style={{ backgroundColor: "#0B0906" }}>
       {anterior && paisagem(anterior)}
       <AbsoluteFill style={{ opacity: mistura }}>{paisagem(atual)}</AbsoluteFill>
@@ -222,17 +230,29 @@ export const Silhueta: React.FC<SilhuetaProps> = (props) => {
         ) : null,
       )}
       {props.musica && <Musica src={props.musica} total={duracaoDoMolde("Silhueta", props)} volume={props.volumeMusica} />}
+      {/* Os sons (09/12/2026): um impacto grave no gancho, o whoosh em cada troca de cena e o risco de caneta quando o diagrama entra */}
+      <Som tipo="impacto" em={1} volume={0.3} />
+      {linha.map((t) =>
+        t.indice > 0 ? <Som key={`w${t.indice}`} tipo="whoosh" em={t.inicio - 8} volume={0.24} /> : null,
+      )}
+      {linha.map((t) =>
+        t.cena.diagrama ? (
+          <Som key={`r${t.indice}`} tipo="risco" em={t.inicio + tempoDoDiagrama(t.cena.diagrama, t.palavras, t.fimDaFala).entra} volume={0.3} />
+        ) : null,
+      )}
       {props.final && (
-        <Sequence from={fimDasCenas} durationInFrames={SILHUETA.final} name="Frase na luz">
+        <Sequence from={fimDasCenas} durationInFrames={quadrosDoFinal(props.final)} name="Frase na luz">
           <FraseNaLuzDaSilhueta frase={props.final.frase} linha={props.final.linha} botao={props.final.botao ?? props.botaoFinal ?? textosDoIdioma(props.idioma).linkNaBio} cores={c} />
+          <VozDoFinal narracao={props.final.narracao} />
         </Sequence>
       )}
       {props.ctaFinal && (
-        <Sequence from={fimDasCenas + (props.final ? SILHUETA.final : 0)} layout="none" name="CTA final">
+        <Sequence from={fimDasCenas + quadrosDoFinal(props.final)} layout="none" name="CTA final">
           <FimDaSilhueta chamada={props.ctaFinal} botao={props.botaoFinal ?? textosDoIdioma(props.idioma).linkNaBio} cores={c} />
         </Sequence>
       )}
     </AbsoluteFill>
+    </EfeitosContexto.Provider>
   );
 };
 
@@ -255,6 +275,7 @@ export const CapaSilhueta: React.FC<SilhuetaProps> = (props) => {
         id="capa"
         semente={escolhida.indice + 1}
         gestos={escolhida.gestos}
+        plano={{ tipo: (escolhida.cena.figura ?? "nenhuma") === "nenhuma" ? "aberto" : "medio", p: 0.5 }}
         {...composicaoDaCena(props.cenas, escolhida.indice)}
       />
       <Moldura />

@@ -8,6 +8,7 @@ import { resolverCenario, type CenarioProprio } from "../componentes/cenarios/Ce
 import { HoraEmDestaque, Notificacao } from "../componentes/cenas/Notificacao";
 import { TRACO, type FormaDaBoca, type Momento, type Palavra } from "../componentes/personagens/Boneco";
 import { ELENCO } from "../componentes/personagens/elenco";
+import { expressaoSchema, type Expressao } from "../componentes/personagens/expressoes";
 import { PENTEADOS, type Desenho, type Visual } from "../componentes/personagens/Boneco";
 import { Legendas, type Legenda } from "../componentes/texto/Legendas";
 import { Texto } from "../componentes/texto/Texto";
@@ -18,8 +19,8 @@ import { FiltrosDosEstilos } from "../estilos/filtros";
 import { OBJETOS_DA_SOMBRA, Sombra, topoDoDesenho } from "../componentes/personagens/Sombra";
 import { CelularAceso } from "../componentes/personagens/Boneco";
 import { LuzDoAviso } from "../componentes/efeitos/LuzDoAviso";
-import { FraseNaLuz } from "../componentes/cenas/FraseNaLuz";
-import { CONVERSA, estimarPalavras, falaDoNarrador, FPS, quadrosDaFalaConversa, quadrosDoVideoDoApp } from "./tempos";
+import { FraseNaLuz, VozDoFinal } from "../componentes/cenas/FraseNaLuz";
+import { CONVERSA, estimarPalavras, falaDoNarrador, FPS, quadrosDaFalaConversa, quadrosDoFinal, quadrosDoVideoDoApp } from "./tempos";
 import { useConferirTexto } from "../componentes/conferir";
 import { PoltronaNaFrente, TODOS_ATRAS_DA_FRENTE } from "../componentes/cenarios/Cenarios";
 import { TestaContexto } from "../componentes/personagens/MarcaNaTesta";
@@ -42,13 +43,13 @@ import {
   camposDeDirecaoDoTopo,
   enquadrar,
   eventosDasAcoes,
-  EXPRESSOES_DO_ROTEIRO,
   momentoAgora,
   montarMomentos,
   naPoseAgora,
   objetoNaMaoAgora,
   pegadasDe,
   planosDasFalas,
+  planosDoComeco,
   POSES_DO_ROTEIRO,
   quandoOutroFala,
   semCortarNinguem,
@@ -57,9 +58,10 @@ import {
   trocaAgora,
   trocasDeCenario,
   type Camera,
+  type PlanoDaFala,
 } from "./conversa/direcao";
 import { TrocaDeCena } from "./conversa/TrocaDeCena";
-import { andarAgora, ehSentado, MaoDoObjetoContexto, type Momento2D } from "../componentes/personagens/movimento";
+import { andarAgora, corpoSentadoAgora, ehSentado, emOrdem, MaoDoObjetoContexto, type Momento2D } from "../componentes/personagens/movimento";
 import { POSES as POSES_DO_KIT } from "../componentes/personagens/Boneco";
 import { figurinoDe, numeroDoTexto, QUANTOS_FIGURINOS } from "../componentes/personagens/figurino";
 import { CamadaDaFala, ilustraSchema, palavrasDaNarracao, palavrasEstimadas } from "../componentes/ilustracao";
@@ -72,10 +74,9 @@ import { CamadaDosRotulos, rotulosSchema } from "../componentes/rotulos";
 
 // As poses: as de sempre e, desde 27/11/2026, apontando, ombros, bracos-cruzados, acenando, maos-juntas e queixo
 const POSES = POSES_DO_ROTEIRO;
-const EXPRESSOES = EXPRESSOES_DO_ROTEIRO;
 const nomesDosSons = Object.keys(SONS) as [TipoSom, ...TipoSom[]];
 
-const estadoSchema = z.object({ pose: z.enum(POSES), expressao: z.enum(EXPRESSOES) });
+const estadoSchema = z.object({ pose: z.enum(POSES), expressao: expressaoSchema });
 type Estado = z.infer<typeof estadoSchema>;
 
 const cor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "cor em #RRGGBB");
@@ -146,9 +147,9 @@ export const conversaSchema = z.object({
   cartaoFinal: z
     .object({
       pose: z.enum(POSES).optional(),
-      expressao: z.enum(EXPRESSOES).optional(),
+      expressao: expressaoSchema.optional(),
       estados: z
-        .record(z.string(), z.object({ pose: z.enum(POSES).optional(), expressao: z.enum(EXPRESSOES).optional() }))
+        .record(z.string(), z.object({ pose: z.enum(POSES).optional(), expressao: expressaoSchema.optional() }))
         .optional()
         .describe('Por pessoa, pelo id, ex.: o vilão bravo, de mão na cintura, enquanto a heroína comemora: {"vilao": {...}}'),
     })
@@ -258,7 +259,7 @@ export const conversaSchema = z.object({
     .optional()
     .describe("Personagens que só este episódio precisa: a designer desenha em canais/<canal>/convidados/<id>.json"),
   ctaInicial: z.string().max(60).optional().describe('Balão curto (até 36 caracteres, uma linha; acima de 28 a letra diminui) embaixo do título nos primeiros segundos, ex.: "Marca quem é assim 😂". Sem ele, não há balão'),
-  idioma: z.enum(["pt", "en", "es"]).optional().describe("O idioma do vídeo (o narrar grava): o botão do fim sai nele"),
+  idioma: z.enum(["pt", "en", "es", "it", "fr", "de"]).optional().describe("O idioma do vídeo (o narrar grava): o botão do fim sai nele"),
   musica: z
     .string()
     .optional()
@@ -271,6 +272,7 @@ export const conversaSchema = z.object({
       frase: z.string().max(180).describe("A frase grande (versículo, citação, lição)"),
       linha: z.string().max(60).optional().describe("A linha menor embaixo: autor, referência, fonte"),
       botao: z.string().max(30).optional().describe("Texto do botão (sem ele: o botaoFinal do roteiro)"),
+      narracao: narracaoSchema.optional().describe("A voz do narrador lendo a frase (preenchido pelo npm run narrar)"),
     })
     .optional()
     .describe("Frase na luz: cena final escura com feixe de luz, a frase na cor de destaque do canal, a linha embaixo, a pessoa no feixe e o botão (antes do CTA final)"),
@@ -638,8 +640,9 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
   // Onde termina a conversa (e começa o cartão do CTA final)
   const ultima = linha[linha.length - 1];
   const fimDasFalas = ultima.inicio + quadrosDaFalaConversa(ultima.cena) + CONVERSA.entreFalas + CONVERSA.fim;
-  // A cena do versículo (se tiver) vem antes do CTA final
-  const inicioDoApp = fimDasFalas + (props.final ? CONVERSA.final : 0);
+  // A cena do versículo (se tiver) vem antes do CTA final; com a voz lendo a frase, dura o tempo dela
+  const quadrosDaLuz = quadrosDoFinal(props.final);
+  const inicioDoApp = fimDasFalas + quadrosDaLuz;
   const quadrosDoApp = props.videoDoApp ? quadrosDoVideoDoApp(props.videoDoApp) : 0;
   const inicioDoCta = inicioDoApp + quadrosDoApp;
   // Trocas de lugar (e de dia e noite) com tempo mínimo e cortina (direcao.ts, TrocaDeCena.tsx)
@@ -700,6 +703,56 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
   const andou = (indice: number) => andarAgora(pessoas[indice]?.comCartao ?? [], frame).x;
   /** Quanto alguém tinha andado num quadro (para planejar a câmera de cada fala) */
   const andouEm = (indice: number, quadro: number) => andarAgora(pessoas[indice]?.comCartao ?? [], quadro).x;
+  /**
+   * O corpo de alguém está desenhado sentado agora? A poltrona, o colo e o lugar atrás do móvel
+   * trocam no mesmo quadro que o desenho do corpo (antes trocavam na pose, com o corpo ainda de pé)
+   */
+  const sentadoAgora = (indice: number) => corpoSentadoAgora(pessoas[indice]?.comCartao ?? [], frame, fps);
+  // A poltrona de quem senta onde o cenário não tem móvel (26/11/2026). Desde 08/12/2026 ela fica
+  // no lugar o trecho inteiro em que a pessoa senta em algum momento ali, parada onde ela senta
+  // (atrás dela enquanto está de pé): antes só existia nos quadros da pose sentada, surgia do
+  // nada quando a pessoa sentava (o pior era o cair sentado) e sumia quando levantava.
+  // Calculado uma vez por vídeo: [pessoa] -> trechos { de, ate, centro }
+  const poltronas = React.useMemo(
+    () => {
+      // Os trechos de cada lugar (a troca só de dia/noite não muda o lugar)
+      const trechos = trocas
+        .filter((t, k) => k === 0 || t.cenario !== trocas[k - 1].cenario)
+        .map((t, k, lista) => ({
+          de: t.em,
+          ate: lista[k + 1]?.em ?? Infinity,
+          lugar: resolverCenario(t.cenario, props.cenariosProprios as CenarioProprio[] | undefined),
+        }));
+      return elenco.map((p, indice) => {
+        if (p.tipo === "criatura") return [];
+        const momentos = emOrdem(pessoas[indice]?.comCartao ?? []);
+        // Cada vez que senta: do momento em que a pose vira sentada até a próxima de pé
+        const vezes: Array<{ de: number; ate: number }> = [];
+        momentos.forEach((m, k) => {
+          const antes = ehSentado(momentos[k - 1]?.pose);
+          if (ehSentado(m.pose) && !antes) vezes.push({ de: m.em, ate: Infinity });
+          else if (!ehSentado(m.pose) && antes && vezes.length) vezes[vezes.length - 1].ate = m.em;
+        });
+        return trechos.flatMap(({ de, ate, lugar }) => {
+          if (cobertoPeloMovel(Boolean(lugar.Frente), lugar.nome, elenco.length, indice)) return [];
+          const aqui = vezes
+            .filter((v) => v.de < ate && v.ate > de)
+            .map((v) => {
+              const sentou = Math.max(v.de, de);
+              const levantou = Math.min(v.ate, ate);
+              // Onde ela fica sentada (depois de chegar ao assento)
+              return { de: sentou, ate: levantou, centro: lugares[indice].left + 270 + andouEm(indice, Math.min(sentou + 10, levantou - 1)) };
+            });
+          if (!aqui.length) return [];
+          // Senta sempre no mesmo lugar: a poltrona fica o trecho inteiro. Em lugares diferentes
+          // (andou entre uma vez e outra), cada vez tem a sua, só enquanto está sentada
+          return aqui.every((v) => Math.abs(v.centro - aqui[0].centro) < 30) ? [{ de, ate, centro: aqui[0].centro }] : aqui;
+        });
+      });
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as props do vídeo não mudam entre os quadros
+    [props],
+  );
   /** Em cada fala: alguém está andando em algum momento dela (do respiro antes dela até a próxima)? Uma vez por vídeo */
   const andandoPorFala = React.useMemo(
     () =>
@@ -717,10 +770,9 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
 
   // Câmera viva (27/11/2026): um plano por fala (aberto, medio ou close no rosto de quem fala),
   // troca suave e um respiro; o zoom do roteiro vira close. Abre no cartão do fim.
-  const alvosDaCamera = (() => {
+  const { alvosDaCamera, alvosComOComeco } = (() => {
     const cartao = props.cartao;
-    const planos = planosDasFalas({
-      falas: linha.map(({ cena }, k) => ({
+    const falasDaCamera = linha.map(({ cena }, k) => ({
         quem: cena.quem,
         camera: cena.camera,
         foco: cena.foco,
@@ -736,7 +788,9 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
         // Alguém andando (a ação da fala ou a caminhada da fala anterior que ainda não acabou):
         // aberto sempre, até contra o close do roteiro (28/11/2026)
         andando: (cena.acoes ?? []).some((a) => a.acao?.startsWith("andar") || a.acao === "voltar") || andandoPorFala[k],
-      })),
+      }));
+    const planos = planosDasFalas({
+      falas: falasDaCamera,
       ids,
       viva: props.camera !== "fixa",
       zoom: props.zoom,
@@ -745,8 +799,7 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
     // abre só o necessário (30/11/2026: no zoom do roteiro o cartão cobria a testa da criatura)
     const semCobrir = (k: number, camera: Camera) =>
       cartaoEntre(linha[k].inicio - 6, linha[k + 1]?.inicio ?? fimDasFalas) ? semSubirAcimaDe(camera, altoDaCabecaMaisAlta, fundoDoCartao + 20) : camera;
-    const alvos = linha.map(({ inicio }, k) => {
-      const { plano, foco } = planos[k];
+    const alvoDoPlano = (k: number, { plano, foco }: PlanoDaFala, inicio: number) => {
       const quemFoco = elenco[foco];
       if (!quemFoco || plano === "aberto") return { em: Math.max(0, inicio - 6), camera: enquadrar("aberto", null) };
       const sentado = ehSentado(momentoAgora(momentosDaPessoa(quemFoco.id), inicio + 10)?.pose);
@@ -758,18 +811,42 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
       // No close, o outro entra inteiro ou sai inteiro do quadro (28/11/2026: ficava meio corpo na borda)
       const outros = elenco.flatMap((p, i) => (i === foco ? [] : [lugares[i].left + 270 + andouEm(i, inicio + 10)]));
       return { em: Math.max(0, inicio - 6), camera: semCobrir(k, semCortarNinguem(camera, rosto, outros)) };
-    });
+    };
+    const alvos = linha.map(({ inicio }, k) => alvoDoPlano(k, planos[k], inicio));
     if (props.ctaFinal) alvos.push({ em: inicioDoCta - 8, camera: enquadrar("aberto", null) });
-    return alvos;
+    // Os planos a mais dos primeiros 10 s (09/12/2026), só na fala livre (sem cartão, QR,
+    // ilustração, ninguém andando, sem câmera nem zoom do roteiro); fora deles, igual a antes
+    const extras = planosDoComeco({
+      falas: linha.map(({ cena, inicio }, k) => ({
+        inicio,
+        fim: linha[k + 1]?.inicio ?? fimDasFalas,
+        plano: planos[k],
+        quem: cena.quem,
+        livre:
+          props.camera !== "fixa" &&
+          !falasDaCamera[k].cheia &&
+          !falasDaCamera[k].andando &&
+          !cena.ilustra?.length &&
+          !cena.camera &&
+          !(props.zoom && k >= props.zoom.de && k <= props.zoom.ate),
+      })),
+      ids,
+    }).map((e) => ({ ...alvoDoPlano(e.fala, e.plano, e.em + 6) }));
+    const alvosComOComeco = [...alvos, ...extras].sort((a, b) => a.em - b.em);
+    return { alvosDaCamera: alvos, alvosComOComeco };
   })();
-  const camera = cameraAgora(alvosDaCamera, frame);
+  const camera = cameraAgora(alvosComOComeco, frame);
   // Onde a ilustração do alto tem que parar em cada fala: acima da cabeça, pelo plano da fala
   // (28/11/2026: no medio/close a cabeça sobe e o gráfico cobria o rosto da Bia na aula)
-  const fimDoTopoNaFala = (k: number) => {
+  // A câmera leva 16 quadros para mudar de plano e ainda está a caminho quando a ilustração entra
+  // (09/12/2026: o gráfico cobriu a cabeça da Bia por 0,3 s ao sair do plano fechado): a faixa vale
+  // o menor entre o plano da fala e o da fala de antes
+  const fimDoTopoNoPlano = (k: number) => {
     const c = alvosDaCamera[k]?.camera ?? enquadrar("aberto", null);
     const cabeca = 960 + c.z * 1.03 * (TOPO_DA_CABECA - c.y);
     return Math.min(850, Math.round(cabeca - 30));
   };
+  const fimDoTopoNaFala = (k: number) => (k > 0 ? Math.min(fimDoTopoNoPlano(k), fimDoTopoNoPlano(k - 1)) : fimDoTopoNoPlano(k));
   let falaAgora = 0;
   linha.forEach((l, i) => {
     if (l.inicio <= frame) falaAgora = i;
@@ -868,7 +945,6 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
             }
             // Abraço: quem está na pose chega perto do outro (os dois andam até o meio) e volta
             // devagar (antes voltava num salto quando saía do abraço)
-            const agora = momentoAgora(comCartao, frame);
             const chegarPerto = elenco.length === 2 ? naPoseAgora(comCartao, "abraco", frame) * (indice === 0 ? 125 : -125) : 0;
             // O objeto na mão: sempre na mesma mão (a livre), entrando e saindo devagar
             const naMao = objetoNaMaoAgora(pegadas, momentos, frame, fps);
@@ -901,7 +977,7 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
                   // todos (28/11/2026: sozinho na cama, a cama cortava o corpo e as pernas sumiam)
                   zIndex:
                     TODOS_ATRAS_DA_FRENTE.includes(lugarAgora.nome) ||
-                    (ehSentado(agora?.pose) && cobertoPeloMovel(Boolean(Frente), lugarAgora.nome, elenco.length, indice))
+                    (sentadoAgora(indice) && cobertoPeloMovel(Boolean(Frente), lugarAgora.nome, elenco.length, indice))
                       ? 0
                       : 2,
                 }}
@@ -919,19 +995,22 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
               </CamadaDaFrente>
             </AbsoluteFill>
           )}
-          {/* Poltrona de quem está sentado sem a cama, o sofá ou o painel cobrindo as pernas */}
-          {elenco.map(({ id: quem, tipo }, indice) => {
-            if (tipo === "criatura") return null;
-            if (!ehSentado(poseAgora(quem))) return null;
-            if (cobertoPeloMovel(Boolean(Frente), lugarAgora.nome, elenco.length, indice)) return null;
-            return (
-              // Na frente da pessoa (que fica na frente do móvel do cenário, se houver)
-              <AbsoluteFill key={`poltrona-${quem}`} style={{ zIndex: 3 }}>
-                <CamadaDaFrente fundo={fundo}>
-                  <PoltronaNaFrente centro={lugares[indice].left + 270 + andou(indice)} subir={subirNoCartao} />
-                </CamadaDaFrente>
-              </AbsoluteFill>
-            );
+          {/* A poltrona de quem senta sem a cama, o sofá ou o painel cobrindo as pernas: fica no
+              lugar o trecho todo (ver `poltronas`); sentado, na frente da pessoa (cobre as pernas,
+              e ela fica na frente do móvel do cenário, se houver); de pé, atrás dela */}
+          {poltronas.flatMap((trechos, indice) => {
+            const sentado = sentadoAgora(indice);
+            // No QR do cartão do fim, a pessoa abre espaço e a poltrona vai junto
+            const noQr = afastarNoQr * afastarParaOQr(elenco.length, indice);
+            return trechos
+              .filter((t) => t.de <= frame && frame < t.ate)
+              .map((t) => (
+                <AbsoluteFill key={`poltrona-${elenco[indice].id}-${t.de}`} style={{ zIndex: sentado ? 3 : 1 }}>
+                  <CamadaDaFrente fundo={fundo}>
+                    <PoltronaNaFrente centro={t.centro + noQr} subir={subirNoCartao} />
+                  </CamadaDaFrente>
+                </AbsoluteFill>
+              ));
           })}
           {/* Os objetos de apoio de pé ao lado das pessoas (some quando entra o cartão do fim) */}
           {(!props.ctaFinal || frame < inicioDoCta) &&
@@ -956,14 +1035,13 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
           {/* No sofá e na poltrona não há cobertor: o colo e as pernas de quem está sentado ficam na frente do assento */}
           {elenco.map(({ id: quem, visual, tipo }, indice) => {
               if (tipo === "criatura") return null;
-              const agora = momentoAgora(momentosDaPessoa(quem), frame);
-              if (!ehSentado(agora?.pose)) return null;
+              if (!sentadoAgora(indice)) return null;
               const naPoltrona = !cobertoPeloMovel(Boolean(Frente), lugarAgora.nome, elenco.length, indice);
               if (lugarAgora.nome !== "sala" && !naPoltrona) return null;
               return (
                 <PernasNoSofa
                   key={`pernas-${quem}`}
-                  x={lugares[indice].left + 270 + andou(indice)}
+                  x={lugares[indice].left + 270 + andou(indice) + afastarNoQr * afastarParaOQr(elenco.length, indice)}
                   y={-subirNoCartao}
                   calca={visual?.calca}
                   sapato={visual?.sapato}
@@ -1135,7 +1213,7 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
           </React.Fragment>
         ))}
         {props.final && (
-          <Sequence from={fimDasFalas} durationInFrames={CONVERSA.final} name="Frase na luz">
+          <Sequence from={fimDasFalas} durationInFrames={quadrosDaLuz} name="Frase na luz">
             <FraseNaLuz
               frase={props.final.frase}
               linha={props.final.linha}
@@ -1148,6 +1226,7 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
                 ) : undefined;
               })()}
             />
+            <VozDoFinal narracao={props.final.narracao} />
           </Sequence>
         )}
         {props.videoDoApp && (
@@ -1164,6 +1243,10 @@ export const Conversa: React.FC<ConversaProps> = (props) => {
             name="Trilha"
           />
         )}
+        {/* Um impacto grave no gancho e um whoosh quando entra a 2ª fala: é ali (4-7 s) que
+            13 a 22% do público saía em todos os canais (retenção de 09/12/2026) */}
+        {linha[0] && <Som tipo="impacto" em={Math.max(1, linha[0].inicio - 4)} volume={0.26} />}
+        {linha[1] && linha[1].inicio < 330 && <Som tipo="whoosh" em={linha[1].inicio - 8} volume={0.22} />}
         {props.ctaFinal && (
           <Sequence from={inicioDoCta} layout="none" name="CTA final">
             <CartaoDeChamada chamada={props.ctaFinal} botao={props.botaoFinal ?? textosDoIdioma(props.idioma).linkNaBio} />
@@ -1317,7 +1400,7 @@ export const CapaConversa: React.FC<CapaDaConversa> = (props) => {
 
 // Ficha do personagem: 4 jeitos lado a lado, para a designer-de-personagens
 // conferir o desenho (npx remotion still FichaDoPersonagem ... --props=...).
-const SITUACOES_DA_FICHA: Array<{ nome: string; pose: (typeof POSES)[number]; expressao: (typeof EXPRESSOES)[number]; falando?: boolean }> = [
+const SITUACOES_DA_FICHA: Array<{ nome: string; pose: (typeof POSES)[number]; expressao: Expressao; falando?: boolean }> = [
   { nome: "normal", pose: "normal", expressao: "neutra" },
   { nome: "falando", pose: "explicando", expressao: "feliz", falando: true },
   { nome: "comemorando", pose: "comemorando", expressao: "radiante" },
