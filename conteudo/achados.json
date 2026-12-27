@@ -1,0 +1,57 @@
+{
+ "termo": "plants",
+ "videos": [
+  {
+   "link": "https://www.youtube.com/watch?v=Yo8HkbDRy4U",
+   "porque": "História longa de sobrevivência com plantas e uma promessa forte no título; parece dark pelo formato de narração, mas é palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=gxaSgcwo6Q4",
+   "porque": "Narrativa de drama sobre quem conversa com plantas e animais; o nome genérico sugere canal dark, palpite meu."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=WP2N8okrMoE",
+   "porque": "Desmonta a fama de uma planta milagrosa, um ângulo de verdade ou mito; parece dark pelo nome do canal, palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=fGnPW_eAn2w",
+   "porque": "Promessa forte sobre uma planta medicinal que serve para tudo; o nome genérico sugere canal dark, palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=LVCCpurD3YI",
+   "porque": "Gancho de quase joguei fora com um truque simples para florir; parece canal genérico sem rosto, palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=ReLuv3Oi1Iw",
+   "porque": "Mistério de uma estrada regada no deserto, curto e fácil de narrar com imagens; parece dark, palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=1-jBCZsQpM8",
+   "porque": "Lista de espécies para plantar na estação com promessa de durarem a vida toda; o formato pode ser dark, mas o nome é de pessoa, palpite."
+  },
+  {
+   "link": "https://www.youtube.com/watch?v=FFnDig3yplo",
+   "porque": "Remédio tradicional pouco conhecido contado em formato longo; o nome genérico sugere canal dark, palpite."
+  }
+ ],
+ "canais": [],
+ "cacada": {
+  "nicho": "plants",
+  "excluir": [
+   "noticias",
+   "juego",
+   "gameplay",
+   "vlog",
+   "podcast",
+   "app",
+   "haul",
+   "mi jardín",
+   "PvZ"
+  ],
+  "maxInscritos": 2000,
+  "minViews": 3000,
+  "dias": 7,
+  "juntar": true,
+  "idioma": "es"
+ }
+}
